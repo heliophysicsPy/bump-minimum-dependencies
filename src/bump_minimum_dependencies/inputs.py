@@ -90,9 +90,7 @@ class Inputs:
     @functools.cached_property
     def drop_date(self) -> dt.date:
         """The date drop_months before today."""
-        support_window = dt.timedelta(
-            days=math.ceil(self.drop_months * DAYS_PER_MONTH)
-        )
+        support_window = dt.timedelta(days=math.ceil(self.drop_months * DAYS_PER_MONTH))
         return self.today - support_window
 
     @functools.cached_property

@@ -211,9 +211,7 @@ class BumpSinglePackage:
 
         for minor_release in self.minor_releases:
             try:
-                release_date: dt.date = self.versions_to_release_dates[
-                    minor_release
-                ]
+                release_date: dt.date = self.versions_to_release_dates[minor_release]
             except KeyError:
                 logger.debug(
                     f"{self.prefix} Version {minor_release!s} "
@@ -265,9 +263,9 @@ class BumpSinglePackage:
 
         new_minimum_version: Version = self.adjust_micro(new_minimum_version)
 
-        new_minimum_version_release_date: dt.date = (
-            self.versions_to_release_dates[new_minimum_version]
-        )
+        new_minimum_version_release_date: dt.date = self.versions_to_release_dates[
+            new_minimum_version
+        ]
 
         logger.info(
             f"{self.prefix} "

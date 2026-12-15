@@ -26,6 +26,7 @@ from packaging.version import Version
 from bump_minimum_dependencies import utils
 from bump_minimum_dependencies.inputs import Inputs
 from bump_minimum_dependencies.logging import log_uv_command, logger, package_prefix
+from bump_minimum_dependencies.pypi import PyPIClient
 from bump_minimum_dependencies.pyproject import PyProject
 
 if TYPE_CHECKING:
@@ -325,16 +326,23 @@ class BumpSinglePackage:
         The name of the package.
 
     inputs : bump_minimum_dependencies.inputs.Inputs
+
+    client : `~bump_minimum_dependencies.pypi.PyPIClient`, optional
+        The client used to fetch release information. A new client is
+        created if not provided; pass a shared one to reuse its cache.
     """
 
-    def __init__(self, name: str, inputs: Inputs) -> None:
+    def __init__(
+        self,
+        name: str,
+        inputs: Inputs,
+        *,
+        client: PyPIClient | None = None,
+    ) -> None:
         self.name = name
+        self.client: PyPIClient = client if client is not None else PyPIClient()
         self.versions_to_release_dates: dict[Version, dt.date] = (
-            utils.make_version_to_release_date_dict(
-                response=self.response_from_pypi,
-                skip_yanked=True,
-                skip_prerelease=True,
-            )
+            self.client.release_dates(name)
         )
         self.inputs = inputs
 
@@ -345,15 +353,13 @@ class BumpSinglePackage:
 
     @functools.cached_property
     def response_from_pypi(self) -> dict:
-        """Representation of JSON file from PyPI."""
-        url = f"https://pypi.org/simple/{self.name}"
-        msg = f"{self.prefix} Retrieving package metadata from {url}"
-        logger.debug(msg)
-        return requests.get(
-            url=url,
-            headers={"Accept": "application/vnd.pypi.simple.v1+json"},
-            timeout=10,
-        ).json()
+        """
+        Representation of JSON file from PyPI.
+
+        This makes a new request; release dates are taken from the
+        client's cache instead.
+        """
+        return self.client.get_project(self.name)
 
     @functools.cached_property
     def released_versions(self) -> list[Version]:
@@ -450,10 +456,13 @@ def requirement_already_included(
 
 
 def get_new_requirement_for_package(
-    requirement: Requirement, inputs: Inputs
+    requirement: Requirement,
+    inputs: Inputs,
+    *,
+    client: PyPIClient | None = None,
 ) -> str | None:
     """Combine the time-based requirement with the original requirement."""
-    package_bumper = BumpSinglePackage(requirement.name, inputs=inputs)
+    package_bumper = BumpSinglePackage(requirement.name, inputs=inputs, client=client)
     logger.debug(
         f"{package_prefix(requirement.name)} Original specifier: {requirement.specifier!s}",
     )
@@ -502,6 +511,8 @@ class BumpMinimumDependencies:
         self.pyproject_file: str | pathlib.Path = inputs.pyproject_file
 
         self.inputs: Inputs = inputs
+
+        self.client: PyPIClient = PyPIClient()
 
         try:
             self.pyproject: PyProject = PyProject(inputs.pyproject_file)
@@ -660,11 +671,18 @@ class BumpMinimumDependencies:
                 new_requirement: str | None = get_new_requirement_for_package(
                     requirement=requirement,
                     inputs=inputs,
+                    client=self.client,
                 )
             except NoReleasesError:
                 msg = (
                     f"{package_prefix(requirement.name)} "
                     f"No releases identified from PyPI. Skipping."
+                )
+                logger.warning(msg)
+            except requests.HTTPError as exc:
+                msg = (
+                    f"{package_prefix(requirement.name)} Cannot retrieve "
+                    f"metadata from PyPI ({exc}). Skipping."
                 )
                 logger.warning(msg)
             except requests.exceptions.JSONDecodeError:

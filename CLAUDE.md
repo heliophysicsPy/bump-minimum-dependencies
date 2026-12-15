@@ -16,7 +16,10 @@ nox -s test-3.15 -- tests/test_bump.py::test_bumping_single_package   # single t
 nox -s lint                              # prek (pre-commit) on all files
 nox -s ty                                # type checking (applies --fix by default)
 nox -s build
+nox -s run -- --dry-run                  # run the CLI on this repo's pyproject.toml
 ```
+
+Without `--dry-run`, `nox -s run` really bumps this repository's own `pyproject.toml`.
 
 To skip nox for quick iteration: `uv run pytest tests/test_bump.py -k plasmapy`.
 

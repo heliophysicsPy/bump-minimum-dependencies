@@ -1046,6 +1046,21 @@ class BumpReport:
     dry_run: bool = False
     lock_status: LockStatus | None = None
 
+    @property
+    def succeeded(self) -> bool:
+        """
+        Whether every ``uv add`` and ``uv lock`` command that was run
+        succeeded.
+
+        Examples
+        --------
+        >>> BumpReport().succeeded
+        True
+        >>> BumpReport(lock_status="failed").succeeded
+        False
+        """
+        return not self.failed and self.lock_status != "failed"
+
     def table(self) -> Table:
         """
         Summarize the updates as a table.

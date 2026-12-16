@@ -161,6 +161,42 @@ def test_cli_no_lock(
         assert "uv.lock not updated (dry run)" in result.stderr
 
 
+@pytest.mark.parametrize(
+    ("failing", "exit_code"),
+    [
+        pytest.param(None, 0, id="nothing fails"),
+        pytest.param("add", 1, id="uv add fails"),
+        pytest.param("lock", 1, id="uv lock fails"),
+    ],
+)
+def test_cli_exit_status(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+    failing: str | None,
+    exit_code: int,
+) -> None:
+    """Test that the exit status is 1 when a uv add or uv lock command fails."""
+    freezer.move_to("2026-01-01")
+    shutil.copy(BASIC_DATA / "pyproject.toml", tmp_path / "pyproject.toml")
+    (tmp_path / "uv.lock").touch()
+    monkeypatch.chdir(tmp_path)
+
+    def fake_run(
+        command: list[str],
+        **kwargs: typing.Any,  # ruff:ignore[ANN401,ARG001]
+    ) -> subprocess.CompletedProcess[str]:
+        if command[1] == failing and "--check" not in command:
+            raise subprocess.CalledProcessError(1, command)
+        return subprocess.CompletedProcess(command, 0, f"{tmp_path}\n", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    result = CliRunner().invoke(main, ["--only-package=numpy"])
+
+    assert result.exit_code == exit_code, result.output
+
+
 def test_cli_pyproject_file_name(tmp_path: Path) -> None:
     """Test that a file not named pyproject.toml is rejected."""
     other = tmp_path / "other.toml"

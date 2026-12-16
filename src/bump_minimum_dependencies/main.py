@@ -237,6 +237,8 @@ def main(  # ruff:ignore[PLR0913]
     after the updates so that uv.lock stays up to date (unless --no-lock
     is given).
 
+    The exit status is 1 when any `uv add` or `uv lock` command fails.
+
     "Groups" refers to dependency groups while "extras" refers to
     categories of optional dependencies.
     """
@@ -289,3 +291,6 @@ def main(  # ruff:ignore[PLR0913]
 
     if report.planned:
         Console(stderr=True).print(report.table())
+
+    if not report.succeeded:
+        ctx.exit(1)

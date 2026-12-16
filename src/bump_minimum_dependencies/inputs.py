@@ -59,7 +59,6 @@ class Inputs:
     bump_markers: bool
     require_wheels: bool
     wheel_platform: tuple[str, ...]
-    ignore_requires_python: bool
     free_threaded: bool
     verbosity: _VerbosityLiteral
 
@@ -82,7 +81,6 @@ class Inputs:
         bump_markers: bool = False,
         require_wheels: bool = False,
         wheel_platform: tuple[str, ...] | list[str] = (),
-        ignore_requires_python: bool = False,
         free_threaded: bool = False,
         verbosity: _VerbosityLiteral = "WARNING",
     ) -> None:
@@ -103,7 +101,6 @@ class Inputs:
             "bump_markers": bump_markers,
             "require_wheels": require_wheels,
             "wheel_platform": tuple(wheel_platform),
-            "ignore_requires_python": ignore_requires_python,
             "free_threaded": free_threaded,
             "verbosity": verbosity,
         }

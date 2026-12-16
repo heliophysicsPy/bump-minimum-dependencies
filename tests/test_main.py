@@ -224,29 +224,20 @@ def test_cli_wheels_need_requires_python(  # ruff:ignore[D103]
 REQUIRES_PYTHON_DATA = Path(__file__).parent / "data" / "requires_python_12_6"
 
 
-@pytest.mark.parametrize(
-    ("args", "expected"),
-    [
-        pytest.param([], "uv add --frozen 'numpy>=2.2'\n", id="checked"),
-        pytest.param(
-            ["--ignore-requires-python"],
-            "uv add --frozen 'numpy>=2.4.1'\n",
-            id="ignored",
-        ),
-    ],
-)
-def test_cli_ignore_requires_python(  # ruff:ignore[D103]
+def test_cli_checks_requires_python(
     tmp_path: Path,
     monkeypatch: MonkeyPatch,
     freezer,  # ruff:ignore[ANN001]
-    args: list[str],
-    expected: str,
 ) -> None:
+    """Test that releases that don't support the project's lowest Python are skipped.
+
+    Without the check, the new minimum would be ``numpy>=2.4.1``.
+    """
     freezer.move_to("2026-12-15")
     shutil.copy(REQUIRES_PYTHON_DATA / "pyproject.toml", tmp_path / "pyproject.toml")
     monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(
-        main, ["--dry-run", "--drop-months=12", "--cooldown-months=6", *args]
+        main, ["--dry-run", "--drop-months=12", "--cooldown-months=6"]
     )
     assert result.exit_code == 0, result.output
-    assert result.stdout == expected
+    assert result.stdout == "uv add --frozen 'numpy>=2.2'\n"

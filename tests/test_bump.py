@@ -1194,3 +1194,45 @@ def test_require_wheels_ignores_platform_without_wheels(  # ruff:ignore[D103]
             "wheels are checked only for the other targets."
         )
     ]
+
+
+@pytest.mark.parametrize(
+    ("marker", "expected"),
+    [
+        pytest.param("", "1.2", id="no marker"),
+        pytest.param('; sys_platform == "win32"', "1.1", id="windows only"),
+    ],
+)
+def test_require_wheels_for_marker_platforms(  # ruff:ignore[D103]
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+    marker: str,
+    expected: str,
+) -> None:
+    # 1.1 is the oldest minor release in the window, but it has wheels
+    # only for Windows, so it is chosen only when the marker allows no
+    # other platform.
+    freezer.move_to("2026-01-01")
+    (tmp_path / "pyproject.toml").write_text(
+        "[project]\n"
+        'name = "project"\n'
+        'requires-python = ">=3.13"\n'
+        f"dependencies = ['a>=1.0{marker}']\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    bumper = bump.BumpMinimumDependencies(
+        Inputs(require_wheels=True, bump_markers=True)
+    )
+    bumper.client = FakeClient(
+        {
+            "1.0": [("a-1.0.tar.gz", None)],
+            "1.1": [("a-1.1.tar.gz", None), COMPILED_WHEELS[2]],
+            "1.2": [("a-1.2.tar.gz", None), *COMPILED_WHEELS],
+        },
+        dates={"1.0": "2023-06-01", "1.1": "2024-02-01", "1.2": "2025-01-01"},
+    )
+    plan = bumper.plan()
+    assert [str(Requirement(p.new_requirement).specifier) for p in plan] == [
+        f">={expected}"
+    ]

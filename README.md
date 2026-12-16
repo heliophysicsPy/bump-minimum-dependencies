@@ -190,7 +190,7 @@ bump-minimum-dependencies --require-wheels
 
 - Requirements that use `==`, `~=`, or multiple `!=` comparisons or non-standard [version specifiers] might not be updated.
 
-- This tool does not update `build-system.requires`. Requirements with markers (such as `'setuptools; python_version > "3.11"'`) are only updated with `--bump-markers`, and only when the package has one requirement in that category. uv may then rewrite the marker into an equivalent form, such as `platform_system == "Windows"` into `sys_platform == 'win32'`.
+- This tool does not update `build-system.requires`. Requirements with markers (such as `'setuptools; python_version > "3.11"'`) are only updated with `--bump-markers`, and only when the package has one requirement in that category. uv may then rewrite the marker into an equivalent form, such as `platform_system == "Windows"` into `sys_platform == 'win32'`. For such a requirement, `--require-wheels` and the "Wheels" column check only the platforms that the marker allows, with the lowest Python version that it allows on each: for example, only Windows for `sys_platform == "win32"`.
 
 ## Feature requests and bug reports
 

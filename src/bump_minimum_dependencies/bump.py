@@ -48,6 +48,7 @@ from bump_minimum_dependencies.wheels import (
     has_only_pure_wheels,
     lowest_python_version,
     missing_wheel_targets,
+    targets_for_marker,
     wheel_targets,
 )
 
@@ -1353,7 +1354,7 @@ class BumpMinimumDependencies:
                 requirement=requirement,
                 inputs=inputs,
                 client=self.client,
-                wheel_targets=self.wheel_targets,
+                wheel_targets=self._targets_for(requirement, self.wheel_targets),
                 lowest_python=self.lowest_python,
             )
         except NoReleasesError:
@@ -1385,6 +1386,25 @@ class BumpMinimumDependencies:
             msg = f"{prefix} Unable to update requirement. Skipping."
             logger.error(msg, exc_info=exc_info)
         return None
+
+    @staticmethod
+    def _targets_for(
+        requirement: Requirement, targets: list[WheelTarget] | None
+    ) -> list[WheelTarget] | None:
+        """
+        Get the wheel targets for a requirement: those that its marker, if
+        any, allows, with the lowest Python version it allows on each.
+        """
+        if targets is None or requirement.marker is None:
+            return targets
+        kept = targets_for_marker(targets, requirement.marker)
+        if kept != targets:
+            described = ", ".join(str(target) for target in kept) or "no target"
+            logger.debug(
+                f"{package_prefix(requirement.name)} The marker "
+                f"{requirement.marker!s} limits wheel targets to {described}."
+            )
+        return kept
 
     def _plan_requirements(
         self,
@@ -1461,11 +1481,12 @@ class BumpMinimumDependencies:
         """
         Get the platforms that the lowest release allowed by a new
         requirement has no wheels for, or `None` if this is not known.
+        Only the targets that the requirement's marker allows are checked.
         """
-        targets = self._report_wheel_targets
-        if targets is None:
-            return None
         requirement = Requirement(new_requirement)
+        targets = self._targets_for(requirement, self._report_wheel_targets)
+        if not targets:
+            return None
         try:
             files = self.client.release_files(requirement.name)
         except (requests.RequestException, ValueError):

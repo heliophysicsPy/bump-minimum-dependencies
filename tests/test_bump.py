@@ -3,6 +3,7 @@
 import datetime as dt
 import difflib
 import logging
+import os
 import shutil
 import subprocess
 import typing
@@ -248,8 +249,14 @@ def test_bumping_minimum_requirements(  # ruff:ignore[D103,PLR0913,PLR0917]
     bumper = bump.BumpMinimumDependencies(inputs=inputs)
     bumper.run()
 
-    if diff := pyproject_diff(pyproject, expected_pyproject):
-        reason = f"pyproject.toml does not match the expected result:\n\n{diff}"
+    diff = pyproject_diff(pyproject, expected_pyproject)
+    if diff and os.environ.get("UPDATE_EXPECTED") == "1":
+        shutil.copy(pyproject, expected_pyproject)
+    elif diff:
+        reason = (
+            f"pyproject.toml does not match the expected result:\n\n{diff}\n"
+            f"If the new result is intended, run with UPDATE_EXPECTED=1 to save it."
+        )
         pytest.fail(reason=f"{reason}\nNote: {note}" if note else reason)
 
 

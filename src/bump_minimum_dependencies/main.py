@@ -127,9 +127,9 @@ from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
     default=False,
     is_flag=True,
     help=(
-        "Do not update uv.lock. By default, when uv.lock is next to "
-        "pyproject.toml and up to date with it before any changes, it is "
-        "updated with `uv lock` after the updates."
+        "Do not update uv.lock. By default, when the project's uv.lock (in the "
+        "workspace root, for a workspace member) exists and is up to date "
+        "before any changes, it is updated with `uv lock` after the updates."
     ),
 )
 @click.option(
@@ -232,9 +232,10 @@ def main(  # ruff:ignore[PLR0913]
     by a URL, and packages with an entry in `[tool.uv.sources]` are
     skipped.
 
-    When uv.lock is next to pyproject.toml and up to date with it before
-    any changes, `uv lock` is run after the updates so that uv.lock
-    stays up to date (unless --no-lock is given).
+    When the project's uv.lock (in the workspace root, for a workspace
+    member) exists and is up to date before any changes, `uv lock` is run
+    after the updates so that uv.lock stays up to date (unless --no-lock
+    is given).
 
     "Groups" refers to dependency groups while "extras" refers to
     categories of optional dependencies.

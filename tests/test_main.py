@@ -140,8 +140,9 @@ def test_cli_no_lock(
         command: list[str],
         **kwargs: typing.Any,  # ruff:ignore[ANN401,ARG001]
     ) -> subprocess.CompletedProcess[str]:
-        commands.append(command[1:])
-        return subprocess.CompletedProcess(command, 0, "", "")
+        if command[1:3] != ["workspace", "dir"]:
+            commands.append(command[1:])
+        return subprocess.CompletedProcess(command, 0, f"{tmp_path}\n", "")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
     args = ["--only-package=numpy", "--dry-run"]

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A CLI (`bump-minimum-dependencies`, entry point `bump_minimum_dependencies.main:main`) that raises the lower bounds of requirements in a `pyproject.toml` based on how long ago each minor release first appeared on PyPI, in the spirit of SPEC 0. It changes `pyproject.toml` only by shelling out to `uv add --frozen`; it never writes the TOML itself. When `uv.lock` is next to `pyproject.toml` and `uv lock --check` passes before any change, it then runs `uv lock` once (unless `--no-lock`, `Inputs.no_lock`). It runs the uv installed with the package (from `uv.find_uv_bin()`, falling back to `uv` on `PATH`), and adds `--project=<dir>` when `--pyproject-file` is not in the current directory.
+A CLI (`bump-minimum-dependencies`, entry point `bump_minimum_dependencies.main:main`) that raises the lower bounds of requirements in a `pyproject.toml` based on how long ago each minor release first appeared on PyPI, in the spirit of SPEC 0. It changes `pyproject.toml` only by shelling out to `uv add --frozen`; it never writes the TOML itself. When the project's `uv.lock` exists (`BumpMinimumDependencies.lockfile`: the workspace root's for a workspace member, from `uv workspace dir`, or else the one next to `pyproject.toml`) and `uv lock --check` passes before any change, it then runs `uv lock` once (unless `--no-lock`, `Inputs.no_lock`). It runs the uv installed with the package (from `uv.find_uv_bin()`, falling back to `uv` on `PATH`), and adds `--project=<dir>` when `--pyproject-file` is not in the current directory.
 
 ## Commands
 

@@ -815,10 +815,15 @@ def test_apply_reports_failures(
     """Test that a failed uv command is reported and the rest still run."""
     commands: list[list[str]] = []
 
-    def fake_run(command: list[str], **kwargs: typing.Any) -> None:  # ruff:ignore[ANN401,ARG001]
-        commands.append(command)
+    def fake_run(
+        command: list[str],
+        **kwargs: typing.Any,  # ruff:ignore[ANN401,ARG001]
+    ) -> subprocess.CompletedProcess[str]:
+        if command[1] == "add":
+            commands.append(command)
         if command[-1].startswith("sunpy"):
             raise subprocess.CalledProcessError(1, command)
+        return subprocess.CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
 
@@ -867,6 +872,11 @@ class FakeUv:
 
     add_fails : bool, optional
         Whether every ``uv add`` fails.
+
+    workspace_dir : str, optional
+        What ``uv workspace dir`` prints. When empty, it fails, so the
+        lockfile next to ``pyproject.toml`` is used. Its commands are
+        not recorded in `commands`, because they change nothing.
     """
 
     def __init__(
@@ -875,8 +885,10 @@ class FakeUv:
         lock_is_current: bool = True,
         lock_fails: bool = False,
         add_fails: bool = False,
+        workspace_dir: str = "",
     ) -> None:
         self.commands: list[list[str]] = []
+        self.workspace_dir = workspace_dir
         self.lock_is_current = lock_is_current
         self.lock_fails = lock_fails
         self.add_fails = add_fails
@@ -888,6 +900,11 @@ class FakeUv:
     ) -> subprocess.CompletedProcess[str]:
         """Record a command, failing as configured."""
         args = command[1:]
+        if args[:2] == ["workspace", "dir"]:
+            returncode = 0 if self.workspace_dir else 2
+            return subprocess.CompletedProcess(
+                command, returncode, self.workspace_dir, ""
+            )
         self.commands.append(["uv", *args])
         returncode = 0
         if args[0] == "lock" and "--check" in args:
@@ -1044,6 +1061,53 @@ def test_apply_lock_dry_run(
     assert len(printed) == len(report.planned) + 1
     assert printed[-1] == "uv lock --project=sub"
     assert report.lock_status == "dry run"
+
+
+def test_apply_updates_workspace_lockfile(
+    basic_bumper: bump.BumpMinimumDependencies, fake_uv: FakeUv, tmp_path: Path
+) -> None:
+    """Test that a workspace member's updates lock the workspace root."""
+    root = tmp_path.parent / f"{tmp_path.name}-root"
+    root.mkdir()
+    (root / "uv.lock").touch()
+    fake_uv.workspace_dir = f"{root}\n"
+
+    report = basic_bumper.run()
+
+    assert basic_bumper.lockfile == root / "uv.lock"
+    assert fake_uv.commands[0] == ["uv", "lock", "--check"]
+    assert fake_uv.commands[-1] == ["uv", "lock"]
+    assert report.lock_status == "updated"
+
+
+def test_lockfile_in_workspace_root(tmp_path: Path) -> None:
+    """Test with real uv that a workspace member uses the root's uv.lock."""
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "root"\nversion = "0.1.0"\n'
+        '[tool.uv.workspace]\nmembers = ["packages/*"]\n'
+    )
+    member = tmp_path / "packages" / "a"
+    member.mkdir(parents=True)
+    (member / "pyproject.toml").write_text(
+        '[project]\nname = "a"\nversion = "0.1.0"\ndependencies = ["numpy>=1"]\n'
+    )
+    bumper = bump.BumpMinimumDependencies(
+        Inputs(pyproject_file=member / "pyproject.toml")
+    )
+    assert bumper.lockfile.resolve() == (tmp_path / "uv.lock").resolve()
+
+
+def test_lockfile_without_project_table(tmp_path: Path) -> None:
+    """Test with real uv that the lockfile is next to pyproject.toml when uv
+    cannot find the workspace root.
+    """
+    pyproject = tmp_path / "pyproject.toml"
+    shutil.copy(
+        Path(__file__).parent / "data" / "no_project_table_24_21" / "pyproject.toml",
+        pyproject,
+    )
+    bumper = bump.BumpMinimumDependencies(Inputs(pyproject_file=pyproject))
+    assert bumper.lockfile == tmp_path / "uv.lock"
 
 
 @pytest.mark.network

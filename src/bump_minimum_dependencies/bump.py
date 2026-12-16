@@ -1702,10 +1702,36 @@ class BumpMinimumDependencies:
             return [f"--project={project_dir}"]
         return []
 
-    @property
+    @functools.cached_property
     def lockfile(self) -> Path:
-        """The path of the ``uv.lock`` next to ``pyproject.toml``."""
-        return self.inputs.pyproject_file.parent / "uv.lock"
+        """
+        The path of the ``uv.lock`` that uv uses for this project.
+
+        For a member of a uv workspace, this is the lockfile in the
+        workspace root, which ``uv workspace dir`` gives. When that
+        command fails, such as when ``pyproject.toml`` has no
+        ``[project]`` table, it is the ``uv.lock`` next to
+        ``pyproject.toml``.
+        """
+        fallback = self.inputs.pyproject_file.parent / "uv.lock"
+        command = ["uv", "workspace", "dir", *self._project_options()]
+        try:
+            result = subprocess.run(  # ruff:ignore[S603]
+                [_uv_executable(), *command[1:]],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except FileNotFoundError:
+            return fallback
+        workspace_dir = result.stdout.strip()
+        if result.returncode != 0 or not workspace_dir:
+            logger.debug(
+                f"Could not find the workspace root with {shlex.join(command)}, "
+                f"so using {fallback}: {result.stderr.strip()}"
+            )
+            return fallback
+        return Path(workspace_dir) / "uv.lock"
 
     @property
     def lock_command(self) -> list[str]:
@@ -1716,9 +1742,9 @@ class BumpMinimumDependencies:
         """
         Decide whether to update ``uv.lock`` after the updates.
 
-        ``uv.lock`` is updated only when it exists next to
-        ``pyproject.toml`` and ``uv lock --check`` says that it is up to
-        date before any changes, so that a lockfile that was already
+        ``uv.lock`` is updated only when it exists (see `lockfile`) and
+        ``uv lock --check`` says that it is up to date before any
+        changes, so that a lockfile that was already
         out of date does not get unrelated changes.
 
         Parameters
@@ -1795,8 +1821,9 @@ class BumpMinimumDependencies:
         example, when a single package has multiple requirements spread
         out over multiple lines.
 
-        When ``uv.lock`` is next to ``pyproject.toml`` and up to date
-        with it before the updates (checked with ``uv lock --check``,
+        When ``uv.lock`` (next to ``pyproject.toml``, or in the
+        workspace root for a workspace member) is up to date before the
+        updates (checked with ``uv lock --check``,
         even for a dry run), ``uv lock`` is run once after them, unless
         ``--no-lock`` was given or every update failed.
 

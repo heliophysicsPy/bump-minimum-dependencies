@@ -15,6 +15,7 @@ from _pytest.mark import ParameterSet
 from _pytest.monkeypatch import MonkeyPatch
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
+from packaging.utils import canonicalize_name
 from packaging.version import Version
 from rich.console import Console
 
@@ -764,13 +765,22 @@ def test_free_threaded_needs_free_threaded_python(tmp_path: Path) -> None:  # ru
         pytest.param("==2.*", ">=2.1", "~=2.1", id="prefix match"),
         pytest.param("==1.*", ">=2", "==1.*", id="prefix match excludes"),
         pytest.param("==0.2.2", ">=0.3", "==0.2.2", id="pin excludes"),
-        pytest.param("==1.1.0", ">=1", "==1.1", id="pin includes"),
+        pytest.param("==1.1.0", ">=1", "==1.1.0", id="pin includes"),
         pytest.param("!=0.19,<2", ">=0.20.1", ">=0.20.1,<2", id="drop old exclusion"),
         pytest.param(
             "!=2024.3", ">=2024.1", ">=2024.1,!=2024.3", id="keep new exclusion"
         ),
         pytest.param("!=1.2.*", ">=1.3", ">=1.3", id="drop old prefix exclusion"),
         pytest.param("!=1.2.*", ">=1", ">=1,!=1.2.*", id="keep prefix exclusion"),
+        pytest.param(
+            ">=13.0.0,<13.1.0", ">=11.1", "<13.1.0,>=13.0.0", id="equivalent kept"
+        ),
+        pytest.param(
+            ">=7.2.3,!=8.0.0,!=8.0.1",
+            ">=7",
+            "!=8.0.0,!=8.0.1,>=7.2.3",
+            id="exclusions kept when original already newer",
+        ),
     ],
 )
 def test_combine_requirements(original: str, new: str, expected: str) -> None:  # ruff:ignore[D103]
@@ -781,7 +791,7 @@ def test_combine_requirements(original: str, new: str, expected: str) -> None:  
 def test_combine_requirements_multiple_exclusions() -> None:
     """Test that dep_logic's ``||`` output for several ``!=`` is rejected."""
     with pytest.raises(bump.BrokenSpecifierError):
-        bump.combine_requirements(SpecifierSet(">=0.4.2,!=0.4.3,!=0.4.4"), ">=0.4")
+        bump.combine_requirements(SpecifierSet(">=0.4,!=0.4.3,!=0.4.4"), ">=0.4.2")
 
 
 @pytest.mark.parametrize(
@@ -925,12 +935,14 @@ def test_plan(basic_bumper: bump.BumpMinimumDependencies) -> None:
             "numpy>=1.26",
             bump.Category("group", "group"),
             missing_wheels=no_wheels,
+            wheel_platforms=no_wheels,
         ),
         bump.PlannedBump(
             Requirement("numpy>=1.22.4"),
             "numpy>=1.26",
             bump.Category("extra", "group"),
             missing_wheels=no_wheels,
+            wheel_platforms=no_wheels,
         ),
     ]
     assert {planned.category.label for planned in plan} == {
@@ -1551,6 +1563,29 @@ def test_planned_updates(  # ruff:ignore[PLR0913]
     assert pyproject_file.read_text() == pyproject
     assert len(plan) == len(expected)
     assert {(p.category.label, p.new_requirement) for p in plan} == expected
+
+
+def test_planned_updates_sorted(
+    tmp_path: Path,
+    freezer,  # ruff:ignore[ANN001]
+) -> None:
+    """
+    Test that the updates in a category are planned in order of package
+    name and then requirement, whatever the order of the set they come
+    from, so that the summary table is the same from run to run.
+    """
+    freezer.move_to("2026-06-15")
+    pyproject_file = tmp_path / "pyproject.toml"
+    pyproject_file.write_text(
+        "[project]\n"
+        'name = "example"\n'
+        'dependencies = ["Jinja2", "ipython", "dask", "fsspec", "coverage", '
+        '"build", "h5py", "cython"]\n'
+    )
+    plan = bump.BumpMinimumDependencies(Inputs(pyproject_file=pyproject_file)).plan()
+    names = [canonicalize_name(p.original.name) for p in plan]
+    assert len(names) > 1
+    assert names == sorted(names)
 
 
 NAMES_PYPROJECT = """\

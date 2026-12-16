@@ -776,21 +776,33 @@ def combine_requirements(
 ) -> str:
     """
     Combine two version specifiers, falling back to `original` if the
-    two specifiers are mutually incompatible.
+    two specifiers are mutually incompatible, or if `original` allows
+    no version that `new` excludes, so that a requirement is not
+    rewritten into an equivalent form.
+
+    Examples
+    --------
+    >>> from packaging.specifiers import SpecifierSet
+    >>> combine_requirements(SpecifierSet(">=1.20,<3"), ">=1.26")
+    '>=1.26,<3'
+    >>> combine_requirements(SpecifierSet(">=13.0.0,<13.1.0"), ">=11.1")
+    '<13.1.0,>=13.0.0'
     """
     parsed_original = parse_version_specifier(str(original))
     parsed_new = parse_version_specifier(str(new))
 
-    if parsed_new == parsed_original:
+    combined = parsed_original & parsed_new
+    if combined == parsed_original:
         return str(original)
 
-    combined = parsed_original & parsed_new
     new_specifier = str(original) if combined.is_empty() else str(combined)
 
     if "||" in new_specifier:
+        # See https://github.com/pdm-project/dep-logic/issues/20
         msg = (
-            "Cannot update versions with multiple != specifiers in "
-            "the combined requirement due to limitations in dep_logic."
+            f"Combining it with the new lower bound `{new}` would need more "
+            "than one != exclusion, which this tool cannot write; raise the "
+            "lower bound by hand if needed."
         )
         raise BrokenSpecifierError(msg)
 
@@ -1189,6 +1201,9 @@ class PlannedBump:
         Whether the newest release of the package has only pure-Python
         wheels.
 
+    wheel_platforms : tuple of str, optional
+        The platforms checked for ``missing_wheels``.
+
     problem : str, optional
         Why ``uv add`` cannot make this update, such as when the
         package has more than one entry in the category. When given,
@@ -1209,6 +1224,7 @@ class PlannedBump:
     missing_wheels: tuple[str, ...] | None = None
     unavailable_wheels: tuple[str, ...] = ()
     pure_python: bool = False
+    wheel_platforms: tuple[str, ...] = ()
     problem: str | None = None
 
     @property
@@ -1223,6 +1239,7 @@ class _WheelStatus(TypedDict, total=False):
     missing_wheels: tuple[str, ...] | None
     unavailable_wheels: tuple[str, ...]
     pure_python: bool
+    wheel_platforms: tuple[str, ...]
 
 
 LockStatus = Literal["updated", "failed", "dry run"]
@@ -1364,6 +1381,7 @@ class BumpReport:
                         planned.missing_wheels,
                         unavailable=planned.unavailable_wheels,
                         pure_python=planned.pure_python,
+                        platforms=planned.wheel_platforms,
                     )
                 )
             table.add_row(*cells, status)
@@ -1375,6 +1393,7 @@ def _wheels_cell(
     *,
     unavailable: tuple[str, ...] = (),
     pure_python: bool = False,
+    platforms: tuple[str, ...] = (),
 ) -> str:
     """
     Describe the wheels of a new minimum version for the summary table.
@@ -1393,6 +1412,11 @@ def _wheels_cell(
         Whether the newest release has only pure-Python wheels, so
         that wheels are not needed.
 
+    platforms : tuple of str, optional
+        The platforms checked. When no release has wheels for any of
+        them, the cell says so without listing them, since the list
+        makes the table hard to read.
+
     Returns
     -------
     str
@@ -1408,6 +1432,9 @@ def _wheels_cell(
     '[yellow]none for linux-x86_64[/yellow]; [dim]no release has any for windows-amd64[/dim]'
     >>> _wheels_cell(("linux-x86_64",), pure_python=True)
     '[dim]not needed (pure Python)[/dim]'
+    >>> platforms = ("linux-x86_64", "windows-amd64")
+    >>> _wheels_cell(platforms, unavailable=platforms, platforms=platforms)
+    '[dim]no release has any[/dim]'
     """
     if missing_wheels is None:
         return ""
@@ -1415,6 +1442,8 @@ def _wheels_cell(
         return "yes"
     if pure_python:
         return "[dim]not needed (pure Python)[/dim]"
+    if platforms and set(unavailable) >= set(platforms):
+        return "[dim]no release has any[/dim]"
     parts = []
     if available := [p for p in missing_wheels if p not in unavailable]:
         parts.append(f"[yellow]none for {', '.join(available)}[/yellow]")
@@ -1713,12 +1742,17 @@ class BumpMinimumDependencies:
         self,
         requirement: Requirement,
         inputs: Inputs,
+        category: Category | None = None,
     ) -> str | None:
         """
         Get the new requirement for a package, or log why it cannot be
         updated and return `None`.
+
+        The warning names the requirement and its category, since a
+        package can have requirements in several categories.
         """
-        prefix = package_prefix(requirement.name)
+        if category is None:
+            category = Category()
         try:
             return get_new_requirement_for_package(
                 requirement=requirement,
@@ -1727,33 +1761,28 @@ class BumpMinimumDependencies:
                 wheel_targets=self._targets_for(requirement, self.wheel_targets),
                 lowest_python=self.lowest_python,
             )
-        except NoReleasesError as exc:
-            logger.warning(f"{prefix} {exc} Skipping.")
-        except NoSupportedReleasesError as exc:
-            logger.warning(f"{prefix} {exc} Skipping.")
+        except (NoReleasesError, NoSupportedReleasesError, BrokenSpecifierError) as exc:
+            reason = str(exc)
         except requests.HTTPError as exc:
-            msg = f"{prefix} Cannot retrieve metadata from PyPI ({exc}). Skipping."
-            logger.warning(msg)
+            reason = f"Cannot retrieve metadata from PyPI ({exc})."
         except requests.exceptions.JSONDecodeError:
-            msg = f"{prefix} Cannot decode JSON metadata from PyPI. Skipping."
-            logger.warning(msg)
+            reason = "Cannot decode JSON metadata from PyPI."
         except requests.RequestException as exc:
             # Connection errors and timeouts, for example when offline. Their
             # messages and tracebacks are long and the same for every package.
-            msg = f"{prefix} Cannot reach PyPI ({type(exc).__name__}). Skipping."
-            logger.warning(msg)
-        except BrokenSpecifierError:
-            # See https://github.com/pdm-project/dep-logic/issues/20
-            msg = (
-                f"{prefix} Unable to update requirements with multiple != "
-                f"specifiers. Skipping."
-            )
-            logger.warning(msg)
+            reason = f"Cannot reach PyPI ({type(exc).__name__})."
         # Catch all other exceptions since if a package cannot be updated
         # for whatever reason, it should be skipped with a warning issued.
         except Exception as exc_info:  # ruff:ignore[BLE001]
-            msg = f"{prefix} Unable to update requirement. Skipping."
-            logger.error(msg, exc_info=exc_info)
+            logger.error(
+                f"{self._cannot_update(requirement, category)} Unexpected "
+                f"error. Skipping.",
+                exc_info=exc_info,
+            )
+            return None
+        logger.warning(
+            f"{self._cannot_update(requirement, category)} {reason} Skipping."
+        )
         return None
 
     def _quiet_new_requirement(
@@ -1779,6 +1808,23 @@ class BumpMinimumDependencies:
             return None
         finally:
             logger.disabled = logging_disabled
+
+    @staticmethod
+    def _cannot_update(requirement: Requirement, category: Category) -> str:
+        """
+        Start a message about a requirement that cannot be updated.
+
+        Examples
+        --------
+        >>> BumpMinimumDependencies._cannot_update(
+        ...     Requirement("numpy>=1.22"), Category("group", "docs")
+        ... )
+        "[numpy] Cannot update `numpy>=1.22` in the dependency group 'docs':"
+        """
+        return (
+            f"{package_prefix(requirement.name)} Cannot update `{requirement}` in "
+            f"the {category.description}:"
+        )
 
     @staticmethod
     def _targets_for(
@@ -1818,7 +1864,12 @@ class BumpMinimumDependencies:
         """
         if category is None:
             category = Category()
-        dependencies_to_update = [r for r in requirements if self._should_update(r)]
+        # Sort, since the order of a set of requirements changes from one run
+        # to the next, and it sets the order of the summary table.
+        dependencies_to_update = sorted(
+            (r for r in requirements if self._should_update(r)),
+            key=lambda r: (canonicalize_name(r.name), str(r)),
+        )
 
         if dependencies_to_update:
             logger.debug(
@@ -1855,7 +1906,9 @@ class BumpMinimumDependencies:
             if name in packages_with_markers or name in reported:
                 continue
 
-            new_requirement = self._new_requirement_or_none(requirement, inputs)
+            new_requirement = self._new_requirement_or_none(
+                requirement, inputs, category
+            )
 
             if not new_requirement or requirement_already_included(
                 new_requirement=new_requirement,
@@ -2020,6 +2073,7 @@ class BumpMinimumDependencies:
             "missing_wheels": tuple(target.platform for target in missing),
             "unavailable_wheels": tuple(target.platform for target in unavailable),
             "pure_python": has_only_pure_wheels(files[max(files)]),
+            "wheel_platforms": tuple(target.platform for target in targets),
         }
 
     def get_new_requirements(

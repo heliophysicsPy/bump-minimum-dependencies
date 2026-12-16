@@ -75,6 +75,18 @@ def test_table_wheels_column() -> None:  # ruff:ignore[D103]
                 Requirement("scipy>=1.10"), "scipy>=1.14", missing_wheels=()
             ),
             bump.PlannedBump(Requirement("rich>=13"), "rich>=14"),
+            bump.PlannedBump(
+                Requirement("attrs>=22"),
+                "attrs>=24",
+                missing_wheels=("linux-x86_64",),
+                pure_python=True,
+            ),
+            bump.PlannedBump(
+                Requirement("uvloop>=0.17"),
+                "uvloop>=0.19",
+                missing_wheels=("linux-x86_64", "windows-amd64"),
+                unavailable_wheels=("windows-amd64",),
+            ),
         ),
         dry_run=True,
     )
@@ -82,6 +94,12 @@ def test_table_wheels_column() -> None:  # ruff:ignore[D103]
     assert any("Wheels" in line for line in lines)
     assert any("numpy" in line and "none for macos-arm64" in line for line in lines)
     assert any("scipy" in line and "yes" in line for line in lines)
+    assert any("attrs" in line and "not needed (pure Python)" in line for line in lines)
+    assert any(
+        "uvloop" in line
+        and "none for linux-x86_64; no release has any for windows-amd64" in line
+        for line in lines
+    )
 
 
 def test_plan_reports_missing_wheels_for_marker(  # ruff:ignore[D103]

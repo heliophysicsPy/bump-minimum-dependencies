@@ -150,10 +150,11 @@ from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
     default=[],
     type=click.Choice(list(PLATFORMS)),
     help=(
-        "A platform to check for wheels with --require-wheels. Can be used multiple "
-        f"times. Defaults to {', '.join(DEFAULT_PLATFORMS)}. Linux platforms "
-        "accept manylinux wheels for glibc 2.28 or older, and macOS platforms "
-        "accept wheels for macOS 14 or older."
+        "A platform to check for wheels, with --require-wheels and in the summary "
+        "table's Wheels column. Can be used multiple times. Defaults to "
+        f"{', '.join(DEFAULT_PLATFORMS)}. Linux platforms accept manylinux wheels "
+        "for glibc 2.28 or older, and macOS platforms accept wheels for macOS 14 "
+        "or older."
     ),
     multiple=True,
 )
@@ -224,10 +225,6 @@ def main(  # ruff:ignore[PLR0913]
     categories of optional dependencies.
     """
     configure_logging(verbosity)
-
-    if wheel_platform and not require_wheels:
-        msg = "--wheel-platform needs --require-wheels."
-        raise click.ClickException(msg)
 
     if cooldown_months > drop_months:
         cooldown_months_was_provided: bool = (

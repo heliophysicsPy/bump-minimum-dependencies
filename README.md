@@ -82,10 +82,11 @@ Options:
                                   package has wheels for are not checked for
                                   that package.
   --wheel-platform [linux-x86_64|linux-aarch64|macos-arm64|macos-x86_64|windows-amd64]
-                                  A platform to check for wheels with
-                                  --require-wheels. Can be used multiple
-                                  times. Defaults to linux-x86_64, macos-
-                                  arm64, windows-amd64. Linux platforms accept
+                                  A platform to check for wheels, with
+                                  --require-wheels and in the summary table's
+                                  Wheels column. Can be used multiple times.
+                                  Defaults to linux-x86_64, macos-arm64,
+                                  windows-amd64. Linux platforms accept
                                   manylinux wheels for glibc 2.28 or older,
                                   and macOS platforms accept wheels for macOS
                                   14 or older.

@@ -1142,6 +1142,9 @@ class PlannedBump:
         Whether the newest release of the package has only pure-Python
         wheels.
 
+    wheel_platforms : tuple of str, optional
+        The platforms checked for ``missing_wheels``.
+
     problem : str, optional
         Why ``uv add`` cannot make this update, such as when the
         package has more than one entry in the category. When given,
@@ -1162,6 +1165,7 @@ class PlannedBump:
     missing_wheels: tuple[str, ...] | None = None
     unavailable_wheels: tuple[str, ...] = ()
     pure_python: bool = False
+    wheel_platforms: tuple[str, ...] = ()
     problem: str | None = None
 
     @property
@@ -1176,6 +1180,7 @@ class _WheelStatus(TypedDict, total=False):
     missing_wheels: tuple[str, ...] | None
     unavailable_wheels: tuple[str, ...]
     pure_python: bool
+    wheel_platforms: tuple[str, ...]
 
 
 LockStatus = Literal["updated", "failed", "dry run"]
@@ -1317,6 +1322,7 @@ class BumpReport:
                         planned.missing_wheels,
                         unavailable=planned.unavailable_wheels,
                         pure_python=planned.pure_python,
+                        platforms=planned.wheel_platforms,
                     )
                 )
             table.add_row(*cells, status)
@@ -1328,6 +1334,7 @@ def _wheels_cell(
     *,
     unavailable: tuple[str, ...] = (),
     pure_python: bool = False,
+    platforms: tuple[str, ...] = (),
 ) -> str:
     """
     Describe the wheels of a new minimum version for the summary table.
@@ -1346,6 +1353,11 @@ def _wheels_cell(
         Whether the newest release has only pure-Python wheels, so
         that wheels are not needed.
 
+    platforms : tuple of str, optional
+        The platforms checked. When no release has wheels for any of
+        them, the cell says so without listing them, since the list
+        makes the table hard to read.
+
     Returns
     -------
     str
@@ -1361,6 +1373,9 @@ def _wheels_cell(
     '[yellow]none for linux-x86_64[/yellow]; [dim]no release has any for windows-amd64[/dim]'
     >>> _wheels_cell(("linux-x86_64",), pure_python=True)
     '[dim]not needed (pure Python)[/dim]'
+    >>> platforms = ("linux-x86_64", "windows-amd64")
+    >>> _wheels_cell(platforms, unavailable=platforms, platforms=platforms)
+    '[dim]no release has any[/dim]'
     """
     if missing_wheels is None:
         return ""
@@ -1368,6 +1383,8 @@ def _wheels_cell(
         return "yes"
     if pure_python:
         return "[dim]not needed (pure Python)[/dim]"
+    if platforms and set(unavailable) >= set(platforms):
+        return "[dim]no release has any[/dim]"
     parts = []
     if available := [p for p in missing_wheels if p not in unavailable]:
         parts.append(f"[yellow]none for {', '.join(available)}[/yellow]")
@@ -1894,6 +1911,7 @@ class BumpMinimumDependencies:
             "missing_wheels": tuple(target.platform for target in missing),
             "unavailable_wheels": tuple(target.platform for target in unavailable),
             "pure_python": has_only_pure_wheels(files[max(files)]),
+            "wheel_platforms": tuple(target.platform for target in targets),
         }
 
     def get_new_requirements(

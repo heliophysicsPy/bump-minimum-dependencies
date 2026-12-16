@@ -97,7 +97,7 @@ Options:
                                   version allowed by project.requires-python
                                   that has one (3.13 or newer). The summary
                                   table's Wheels column doesn't include them.
-  --verbosity [DEBUG|INFO|WARNING|ERROR|CRITICAL|NOTSET]
+  --verbosity [DEBUG|INFO|WARNING|ERROR|CRITICAL]
                                   Logging verbosity level.  [default: WARNING]
   --version                       Show the version and exit.
   --help                          Show this message and exit.

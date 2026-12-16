@@ -173,7 +173,7 @@ from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
     "--verbosity",
     default="WARNING",
     type=click.Choice(
-        ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL", "NOTSET"],
+        ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
     ),
     help="Logging verbosity level.",
 )
@@ -199,7 +199,7 @@ def main(  # ruff:ignore[PLR0913]
     require_wheels: bool,
     wheel_platform: tuple[str, ...] | list[str],
     free_threaded: bool,
-    verbosity: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL", "NOTSET"],
+    verbosity: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
 ) -> None:
     """
     Bump minimum versions of dependencies in pyproject.toml.

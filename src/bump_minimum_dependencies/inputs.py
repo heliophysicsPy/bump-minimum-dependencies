@@ -29,7 +29,7 @@ def _make_normalized_name_set(iterable: tuple[str, ...]) -> frozenset[str]:
     return frozenset(canonicalize_name(s) for s in iterable)
 
 
-_VerbosityLiteral = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL", "NOTSET"]
+_VerbosityLiteral = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 
 
 @dataclasses.dataclass(frozen=True, init=False)

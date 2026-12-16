@@ -3,6 +3,7 @@
 import shutil
 from pathlib import Path
 
+import click
 import pytest
 from _pytest.monkeypatch import MonkeyPatch
 from click.testing import CliRunner
@@ -199,6 +200,13 @@ def test_cli_wheel_platform_without_require_wheels(  # ruff:ignore[D103]
     result = CliRunner().invoke(main, ["--dry-run", "--wheel-platform=macos-arm64"])
     assert result.exit_code == 0, result.output
     assert result.stdout == "uv add --frozen 'numpy>=2'\n"
+
+
+def test_cli_rejects_verbosity_notset() -> None:
+    """Test that NOTSET, which would defer to the parent logger's level, is rejected."""
+    result = CliRunner().invoke(main, ["--verbosity=NOTSET"])
+    assert result.exit_code == click.UsageError.exit_code
+    assert "Invalid value for '--verbosity'" in result.output
 
 
 def test_cli_free_threaded_needs_require_wheels() -> None:  # ruff:ignore[D103]

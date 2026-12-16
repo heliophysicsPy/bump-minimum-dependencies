@@ -19,7 +19,7 @@ nox -s build
 nox -s run -- --dry-run                  # run the CLI on this repo's pyproject.toml
 ```
 
-Without `--dry-run`, `nox -s run` really bumps this repository's own `pyproject.toml`.
+Without `--dry-run`, `nox -s run` really bumps this repository's own `pyproject.toml`, and relocks its `uv.lock`.
 
 To skip nox for quick iteration: `uv run pytest tests/test_bump.py -k plasmapy`.
 
@@ -43,6 +43,7 @@ To skip nox for quick iteration: `uv run pytest tests/test_bump.py -k plasmapy`.
 
 - Tests don't make live requests to PyPI. An autouse fixture in `tests/conftest.py` answers PyPI Simple API requests from trimmed responses recorded in `tests/data/pypi/<normalized-name>.json` (for each version, every non-yanked wheel plus the earliest other file and the earliest yanked file; files recorded before wheels were kept have only the earliest files); run the tests with `RECORD_PYPI=<name>,<name>` to record new or updated responses for those packages, or `RECORD_PYPI=1` for every package the tests request (this needs network access). Tests marked `network` make live requests; deselect them with `-m "not network"`. Time is pinned with `pytest-freezer` (`freezer.move_to(...)`), and the expected results depend on that date and on the recorded responses.
 - `test_bumping_minimum_requirements` in `tests/test_bump.py` is parametrized over an explicit list of subdirectories of `tests/data/`, each made by `case(subdir, date, note=None, **kwargs)`, which sets the frozen date and `Inputs` keyword arguments (with `verbosity` defaulting to `DEFAULT_TEST_VERBOSITY`) and uses the subdirectory as the test ID; `note` explains a non-obvious result and is shown when the case fails. Each subdirectory has a `pyproject.toml` and a `pyproject.expected.toml` that must match exactly after the run, including any normalization by uv. By convention, the directory suffix is `<drop>_<cooldown>` months. The steps for adding a case are in `tests/data/README.md`. A case that only checks which requirements are updated, and to what, belongs instead in `test_planned_updates`, which plans the updates for an inline `pyproject.toml` without running uv. `tests/data/simple_pyproject/` is used by `tests/test_pyproject.py` instead.
+- Tests that run `BumpMinimumDependencies.run()` or `apply()` without real uv replace `subprocess.run`. The replacement must return a `subprocess.CompletedProcess`, because finding the lockfile (`BumpMinimumDependencies.lockfile`) runs `uv workspace dir` and reads its output. The `fake_uv` fixture in `tests/test_bump.py` (`FakeUv`) records the commands, except `uv workspace dir`, and can make `uv lock --check`, `uv lock` or `uv add` fail. The `tests/data/` cases have no `uv.lock`, so `uv lock` never runs there.
 - pytest runs with `--doctest-modules` (set by `tool.pytest.ini_options.addopts` in `pyproject.toml`), so docstring examples in `src/` are executed, by `nox -s test` and by plain `uv run pytest` alike.
 
 ## Conventions

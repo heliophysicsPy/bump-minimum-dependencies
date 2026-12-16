@@ -29,6 +29,8 @@ To skip nox for quick iteration: `uv run pytest tests/test_bump.py -k plasmapy`.
 
 `nox -s download_pyprojects`, followed by `nox -s bump_pyproject`, downloads `pyproject.toml` files from large public projects into `example_pyprojects/` and runs the tool on each, printing a diff.
 Use it for manual smoke testing, not as a pass/fail check.
+In each project's directory, `bump_pyproject` writes the tool's output (at INFO level unless the arguments set `--verbosity`) to `bump.log`, the changes to `bump.diff`, and the exit status to `bump.status`.
+`nox -s summarize_bumps` then writes `example_pyprojects/SUMMARY.md`, which gives each project's outcome, lists crashes and errors, and counts the warnings by message, with package names, requirements and versions replaced by placeholders; read it first when looking for problems.
 
 ## Architecture
 

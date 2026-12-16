@@ -13,9 +13,13 @@
 
 import difflib
 import os
+import re
 import shutil
 import subprocess
 import warnings
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 
 import nox
@@ -376,6 +380,184 @@ def _bump_project(session: nox.Session, path: Path) -> None:
         f"Exit status {result.returncode}; output in {path / 'bump.log'}, "
         f"changes in {path / 'bump.diff'}"
     )
+
+
+@nox.session(python=False)
+def summarize_bumps(session: nox.Session) -> None:
+    """Summarize the results of bump_pyproject in example_pyprojects/SUMMARY.md.
+
+    Run this session after the `bump_pyproject` session.
+    """
+    if not pyprojects_dir.is_dir():
+        session.error("Run the download_pyprojects session first.")
+    summary_file = pyprojects_dir / "SUMMARY.md"
+    summary_file.write_text(_summarize_bumps(pyprojects_dir))
+    session.log(f"Wrote {summary_file}")
+
+
+_LOG_RECORD = re.compile(r"^(DEBUG|INFO|WARNING|ERROR|CRITICAL) +(.*)$")
+_MESSAGE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"^\[[^\]]+\]"), "[PKG]"),
+    (re.compile(r"`[^`]*`"), "`…`"),
+    (re.compile(r"(Cannot update `…` in the )[^:]+:"), r"\1…:"),
+    (re.compile(r"'[^']*'"), "'…'"),
+    (re.compile(r"\d[\w.]*\w|\d"), "N"),
+]
+
+
+@dataclass
+class _BumpResult:
+    """The saved results of running bump-minimum-dependencies on a project."""
+
+    name: str
+    status: int | None
+    log: list[str] = field(default_factory=list)
+    diff: list[str] = field(default_factory=list)
+
+    @classmethod
+    def read(cls, path: Path) -> "_BumpResult":
+        """Read the files that `_bump_project` wrote in ``path``."""
+        status_file = path / "bump.status"
+        log_file = path / "bump.log"
+        diff_file = path / "bump.diff"
+        return cls(
+            name=path.name,
+            status=int(status_file.read_text()) if status_file.exists() else None,
+            log=log_file.read_text().splitlines() if log_file.exists() else [],
+            diff=diff_file.read_text().splitlines() if diff_file.exists() else [],
+        )
+
+    def records(self, level: str) -> list[str]:
+        """Return the first line of each log record at ``level``."""
+        return [
+            match[2]
+            for line in self.log
+            if (match := _LOG_RECORD.match(line)) and match[1] == level
+        ]
+
+    @property
+    def crash(self) -> str | None:
+        """Return the last line of an uncaught exception's traceback."""
+        if "Traceback (most recent call last):" not in self.log:
+            return None
+        return next((line for line in reversed(self.log) if line.strip()), "")
+
+    @property
+    def cli_error(self) -> str | None:
+        """Return the error that the command line interface reported."""
+        return next((line for line in self.log if line.startswith("Error: ")), None)
+
+    @property
+    def changed_lines(self) -> int:
+        """Return the number of lines that the tool changed or added."""
+        return sum(
+            line.startswith("+") and not line.startswith("+++") for line in self.diff
+        )
+
+    @property
+    def outcome(self) -> str:
+        """Return a short description of the result."""
+        if self.status is None:
+            return "not run"
+        if self.crash is not None:
+            return "crashed"
+        if self.cli_error is not None:
+            return "CLI error"
+        if self.status != 0:
+            return "failed"
+        return "updated" if self.changed_lines else "unchanged"
+
+
+def _message_pattern(message: str) -> str:
+    """Replace the parts of a log message that vary between packages.
+
+    Examples
+    --------
+    >>> _message_pattern(
+    ...     "[numpy] Cannot update `numpy` in the dependency group 'docs': "
+    ...     "only 'numpy' 1.0b1 for Python 3.13."
+    ... )
+    "[PKG] Cannot update `…` in the …: only '…' N for Python N."
+    """
+    for pattern, replacement in _MESSAGE_PATTERNS:
+        message = pattern.sub(replacement, message)
+    return message
+
+
+def _summarize_bumps(root: Path, max_projects: int = 8) -> str:
+    """Summarize the results of `_bump_project` for each project in ``root``.
+
+    Parameters
+    ----------
+    root : Path
+        The directory with one subdirectory for each project.
+    max_projects : int, default=8
+        The most projects to name for each warning message pattern.
+
+    Returns
+    -------
+    str
+        The summary, in Markdown.
+    """
+    results = [
+        _BumpResult.read(path)
+        for path in sorted(root.iterdir(), key=lambda p: p.name.lower())
+        if path.is_dir()
+    ]
+    lines = [
+        "# Results of bump_pyproject",
+        "",
+        f"Written {datetime.now(UTC):%Y-%m-%d %H:%M} UTC for {len(results)} projects.",
+        (
+            "Each project's directory has the tool's output in `bump.log`, "
+            "the changes in `bump.diff`, and the exit status in `bump.status`."
+        ),
+        "",
+        "## Projects",
+        "",
+        "| Project | Outcome | Exit status | Lines changed | Warnings | Errors |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    lines += [
+        f"| {r.name} | {r.outcome} | {'' if r.status is None else r.status} "
+        f"| {r.changed_lines} | {len(r.records('WARNING'))} "
+        f"| {len(r.records('ERROR'))} |"
+        for r in results
+    ]
+
+    def section(title: str, items: list[str]) -> None:
+        lines.extend(["", f"## {title}", ""])
+        lines.extend(items or ["None."])
+
+    section(
+        "Crashed",
+        [f"- {r.name}: `{r.crash}`" for r in results if r.crash is not None],
+    )
+    section(
+        "CLI errors",
+        [f"- {r.name}: {r.cli_error}" for r in results if r.cli_error is not None],
+    )
+    section(
+        "Errors logged",
+        [f"- {r.name}: {message}" for r in results for message in r.records("ERROR")],
+    )
+
+    projects_by_pattern: dict[str, list[str]] = defaultdict(list)
+    for r in results:
+        for message in r.records("WARNING"):
+            projects_by_pattern[_message_pattern(message)].append(r.name)
+    warning_lines = []
+    for pattern, names in sorted(
+        projects_by_pattern.items(), key=lambda item: (-len(item[1]), item[0])
+    ):
+        projects = sorted(set(names), key=str.lower)
+        shown = ", ".join(projects[:max_projects])
+        if len(projects) > max_projects:
+            shown += f", and {len(projects) - max_projects} more"
+        warning_lines.append(f"- **{len(names)}**: {pattern}\n  ({shown})")
+    section("Warnings, by message", warning_lines)
+
+    return "\n".join(lines) + "\n"
 
 
 if __name__ == "__main__":

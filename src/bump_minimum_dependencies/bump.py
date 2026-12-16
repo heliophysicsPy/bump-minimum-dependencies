@@ -416,6 +416,7 @@ def select_minimum_version(  # ruff:ignore[PLR0913]
     >>> releases = {
     ...     Version("1.0"): dt.date(2020, 1, 1),
     ...     Version("1.1"): dt.date(2021, 1, 1),
+    ...     Version("1.1.1"): dt.date(2021, 2, 1),
     ...     Version("1.2"): dt.date(2022, 1, 1),
     ... }
     >>> select_minimum_version(
@@ -424,14 +425,18 @@ def select_minimum_version(  # ruff:ignore[PLR0913]
     ...     cooldown_date=dt.date(2021, 6, 1),
     ... )
     <Version('1.1.0')>
+
+    When only 1.1.1 and later have wheels, the 1.1 series starts at
+    1.1.1:
+
     >>> select_minimum_version(
     ...     releases,
     ...     drop_date=dt.date(2020, 6, 1),
     ...     cooldown_date=dt.date(2021, 6, 1),
     ...     wheels="require",
-    ...     has_wheels=lambda version: version >= Version("1.2"),
+    ...     has_wheels=lambda version: version >= Version("1.1.1"),
     ... )
-    <Version('1.2.0')>
+    <Version('1.1.1')>
     """
     if wheels != "ignore":
         if has_wheels is None:

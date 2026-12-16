@@ -123,6 +123,16 @@ from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
     help="Instead of performing updates, print the uv commands that would be run.",
 )
 @click.option(
+    "--no-lock",
+    default=False,
+    is_flag=True,
+    help=(
+        "Do not update uv.lock. By default, when uv.lock is next to "
+        "pyproject.toml and up to date with it before any changes, it is "
+        "updated with `uv lock` after the updates."
+    ),
+)
+@click.option(
     "--bump-markers",
     default=False,
     is_flag=True,
@@ -195,6 +205,7 @@ def main(  # ruff:ignore[PLR0913]
     skip_group: tuple[str, ...] | list[str],
     skip_extra: tuple[str, ...] | list[str],
     dry_run: bool,
+    no_lock: bool,
     bump_markers: bool,
     require_wheels: bool,
     wheel_platform: tuple[str, ...] | list[str],
@@ -220,6 +231,10 @@ def main(  # ruff:ignore[PLR0913]
     exclusions in the combined requirement. Requirements for the project itself, requirements given
     by a URL, and packages with an entry in `[tool.uv.sources]` are
     skipped.
+
+    When uv.lock is next to pyproject.toml and up to date with it before
+    any changes, `uv lock` is run after the updates so that uv.lock
+    stays up to date (unless --no-lock is given).
 
     "Groups" refers to dependency groups while "extras" refers to
     categories of optional dependencies.
@@ -257,6 +272,7 @@ def main(  # ruff:ignore[PLR0913]
         skip_package=skip_package,
         verbosity=verbosity,
         dry_run=dry_run,
+        no_lock=no_lock,
         bump_markers=bump_markers,
         require_wheels=require_wheels,
         wheel_platform=wheel_platform,

@@ -1,6 +1,8 @@
 """Test the command line interface defined in main.py."""
 
 import shutil
+import subprocess
+import typing
 from pathlib import Path
 
 import click
@@ -118,6 +120,44 @@ def test_cli_dry_run_other_directory(
     assert (
         result.stdout.splitlines()[0] == "uv add --project=sub --frozen 'numpy>=1.26'"
     )
+
+
+@pytest.mark.parametrize("no_lock", [False, True])
+def test_cli_no_lock(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+    no_lock: bool,  # ruff:ignore[FBT001]
+) -> None:
+    """Test that --no-lock keeps uv.lock from being checked or updated."""
+    freezer.move_to("2026-01-01")
+    shutil.copy(BASIC_DATA / "pyproject.toml", tmp_path / "pyproject.toml")
+    (tmp_path / "uv.lock").touch()
+    monkeypatch.chdir(tmp_path)
+    commands: list[list[str]] = []
+
+    def fake_run(
+        command: list[str],
+        **kwargs: typing.Any,  # ruff:ignore[ANN401,ARG001]
+    ) -> subprocess.CompletedProcess[str]:
+        commands.append(command[1:])
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    args = ["--only-package=numpy", "--dry-run"]
+
+    result = CliRunner().invoke(main, [*args, "--no-lock"] if no_lock else args)
+
+    assert result.exit_code == 0, result.output
+    lines = result.stdout.splitlines()
+    assert lines[0] == "uv add --frozen 'numpy>=1.26'"
+    if no_lock:
+        assert not commands
+        assert "uv lock" not in lines
+    else:
+        assert commands == [["lock", "--check"]]
+        assert lines[-1] == "uv lock"
+        assert "uv.lock not updated (dry run)" in result.stderr
 
 
 def test_cli_pyproject_file_name(tmp_path: Path) -> None:

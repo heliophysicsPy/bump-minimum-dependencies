@@ -367,6 +367,82 @@ def test_select_minimum_version_no_releases() -> None:  # ruff:ignore[D103]
         )
 
 
+class _PageClient(PyPIClient):
+    """A client that returns a fixed project page."""
+
+    def __init__(self, filenames: dict[str, bool]) -> None:
+        super().__init__()
+        self.filenames = filenames
+
+    def get_project(self, name: str) -> dict[str, typing.Any]:
+        """Return a page with the given files, mapped to whether they are yanked."""
+        return {
+            "name": name,
+            "files": [
+                {
+                    "filename": filename,
+                    "upload-time": "2024-01-01T00:00:00Z",
+                    "yanked": yanked,
+                }
+                for filename, yanked in self.filenames.items()
+            ],
+        }
+
+
+@pytest.mark.parametrize(
+    ("filenames", "expected"),
+    [
+        pytest.param({}, "PyPI lists no releases of this package.", id="no files"),
+        pytest.param(
+            {"a-0.64b0.tar.gz": False, "a-0.65b0.tar.gz": False},
+            "PyPI lists only prereleases and yanked releases, which are not "
+            "considered (prereleases: 2, newest 0.65b0).",
+            id="prereleases",
+        ),
+        pytest.param(
+            {"a-1.0rc1.tar.gz": False, "a-1.0.tar.gz": True},
+            "PyPI lists only prereleases and yanked releases, which are not "
+            "considered (prereleases: 1, newest 1.0rc1; yanked: 1, newest 1.0).",
+            id="prereleases and yanked",
+        ),
+        pytest.param(
+            {"a-1.0.post1.tar.gz": False, "a-1.0.post2.tar.gz": False},
+            "No minor series could be identified from the 2 releases "
+            "(newest 1.0.post2).",
+            id="only post releases",
+        ),
+    ],
+)
+def test_no_releases_reason(  # ruff:ignore[D103]
+    filenames: dict[str, bool], expected: str
+) -> None:
+    client = _PageClient(filenames)
+    with pytest.raises(bump.NoReleasesError) as exc_info:
+        bump.BumpSinglePackage("a", Inputs(), client=client).oldest_supported_release()
+    assert str(exc_info.value) == expected
+
+
+def test_no_releases_warning(  # ruff:ignore[D103]
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "b"\ndependencies = ["a>=0.64b0"]\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    bumper = bump.BumpMinimumDependencies(Inputs())
+    bumper.client = _PageClient({"a-0.65b0.tar.gz": False})
+    with caplog.at_level(logging.WARNING, logger=logger.name):
+        assert bumper.plan() == []
+    assert caplog.messages == [
+        (
+            "[a] PyPI lists only prereleases and yanked releases, which are not "
+            "considered (prereleases: 1, newest 0.65b0). Skipping."
+        )
+    ]
+
+
 WHEEL_RELEASES = {
     # 1.0 is before the drop date
     "1.0.0": "2023-01-01",
@@ -809,9 +885,13 @@ def test_plan(basic_bumper: bump.BumpMinimumDependencies) -> None:
     }
 
 
+UV_ERROR = "Cannot perform ambiguous update; found multiple entries for `sunpy`"
+
+
 def test_apply_reports_failures(
     basic_bumper: bump.BumpMinimumDependencies,
     monkeypatch: MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Test that a failed uv command is reported and the rest still run."""
     commands: list[list[str]] = []
@@ -823,20 +903,32 @@ def test_apply_reports_failures(
         if command[1] == "add":
             commands.append(command)
         if command[-1].startswith("sunpy"):
-            raise subprocess.CalledProcessError(1, command)
+            return subprocess.CompletedProcess(
+                command, 2, "", f"Using CPython 3.14\nerror: {UV_ERROR}:\n  - detail\n"
+            )
         return subprocess.CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
 
-    report = basic_bumper.run()
+    with caplog.at_level(logging.WARNING, logger=logger.name):
+        report = basic_bumper.run()
 
     assert len(commands) == len(report.planned) == 10  # ruff:ignore[PLR2004]
     assert [planned.new_requirement for planned in report.failed] == ["sunpy>=5.1"]
+    assert list(report.failure_reasons.values()) == [UV_ERROR]
+
+    # uv's whole error message is logged, without a Python traceback.
+    errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(errors) == 1
+    assert errors[0].exc_info is None
+    assert "exit status 2" in errors[0].message
+    assert f"error: {UV_ERROR}:\n  - detail" in errors[0].message
 
     console = Console(record=True, width=120)
     console.print(report.table())
     text = console.export_text()
-    assert "failed" in text
+    assert "failed (1)" in text
+    assert f"(1) sunpy: {UV_ERROR}" in text
     assert "updated" in text
     assert ">=1.22.4" in text
     assert ">=1.26" in text
@@ -857,6 +949,10 @@ def test_apply_uv_not_found(
 
     assert report.failed == report.planned
     assert len(report.planned) == 10  # ruff:ignore[PLR2004]
+    assert all(
+        reason.startswith("uv executable not found")
+        for reason in report.failure_reasons.values()
+    )
 
 
 class FakeUv:
@@ -913,7 +1009,9 @@ class FakeUv:
         elif (args[0] == "lock" and self.lock_fails) or (
             args[0] == "add" and self.add_fails
         ):
-            raise subprocess.CalledProcessError(1, command)
+            return subprocess.CompletedProcess(
+                command, 2, "", f"error: uv {args[0]} failed\n"
+            )
         return subprocess.CompletedProcess(command, returncode, "", "")
 
     @property
@@ -1012,6 +1110,7 @@ def test_apply_lock_fails(
     assert report.lock_status == "failed"
     assert not report.failed
     assert "uv.lock was not" in caplog.text
+    assert "error: uv lock failed" in caplog.text
 
     console = Console(record=True, width=120)
     console.print(report.table())

@@ -29,6 +29,9 @@ _MANYLINUX_GLIBC_MINOR = 28
 _MACOS_VERSION = (14, 0)
 """Wheels built for macOS 14 or older are accepted."""
 
+_MUSLLINUX_MUSL_MINOR = 2
+"""Wheels built for musl 1.2 (``musllinux_1_2``) or older are accepted."""
+
 # Legacy manylinux tags and the glibc minor version each is an alias for,
 # from PEP 600.
 _LEGACY_MANYLINUX = {"manylinux2014": 17, "manylinux2010": 12, "manylinux1": 5}
@@ -60,18 +63,38 @@ def _manylinux_platforms(arch: str) -> list[str]:
     return platforms
 
 
+def _musllinux_platforms(arch: str) -> list[str]:
+    """
+    Get the musllinux platform tags compatible with musl 1.2 on an
+    architecture, newest first.
+
+    Examples
+    --------
+    >>> _musllinux_platforms("x86_64")
+    ['musllinux_1_2_x86_64', 'musllinux_1_1_x86_64', 'musllinux_1_0_x86_64']
+    """
+    return [
+        f"musllinux_1_{minor}_{arch}" for minor in range(_MUSLLINUX_MUSL_MINOR, -1, -1)
+    ]
+
+
 PLATFORMS: dict[str, tuple[str, ...]] = {
     "linux-x86_64": tuple(_manylinux_platforms("x86_64")),
     "linux-aarch64": tuple(_manylinux_platforms("aarch64")),
+    "linux-musl-x86_64": tuple(_musllinux_platforms("x86_64")),
+    "linux-musl-aarch64": tuple(_musllinux_platforms("aarch64")),
     "macos-arm64": tuple(mac_platforms(_MACOS_VERSION, "arm64")),
     "macos-x86_64": tuple(mac_platforms(_MACOS_VERSION, "x86_64")),
     "windows-amd64": ("win_amd64",),
+    "windows-arm64": ("win_arm64",),
 }
 """
 The platform tags accepted for each named platform.
 
 Linux platforms accept manylinux wheels for glibc 2.28 or older, and
-macOS platforms accept wheels for macOS 14 or older.
+``linux-musl`` platforms (such as Alpine Linux) accept musllinux wheels
+for musl 1.2 or older. macOS platforms accept wheels for macOS 14 or
+older.
 """
 
 DEFAULT_PLATFORMS: tuple[str, ...] = ("linux-x86_64", "macos-arm64", "windows-amd64")

@@ -153,8 +153,8 @@ from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
         "A platform to check for wheels, with --require-wheels and in the summary "
         "table's Wheels column. Can be used multiple times. Defaults to "
         f"{', '.join(DEFAULT_PLATFORMS)}. Linux platforms accept manylinux wheels "
-        "for glibc 2.28 or older, and macOS platforms accept wheels for macOS 14 "
-        "or older."
+        "for glibc 2.28 or older, linux-musl platforms accept musllinux wheels for "
+        "musl 1.2 or older, and macOS platforms accept wheels for macOS 14 or older."
     ),
     multiple=True,
 )

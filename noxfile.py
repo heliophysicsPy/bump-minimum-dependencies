@@ -317,7 +317,9 @@ def _bump_project(session: nox.Session, path: Path) -> None:
 
     The tool's output is written to ``bump.log``, the changes to
     ``pyproject.toml`` to ``bump.diff``, and the tool's exit status to
-    ``bump.status``, all in ``path``.
+    ``bump.status``, all in ``path``. The files from the previous run, if
+    any, are first renamed to ``bump.previous.log``, ``bump.previous.diff``
+    and ``bump.previous.status``.
 
     Parameters
     ----------
@@ -327,6 +329,11 @@ def _bump_project(session: nox.Session, path: Path) -> None:
         The directory with ``pyproject.original.toml``.
     """
     session.log(f"Project: {path.name}")
+    for suffix in _BUMP_SUFFIXES:
+        current = path / f"bump{suffix}"
+        if current.exists():
+            current.replace(path / f"bump.previous{suffix}")
+
     original = path / "pyproject.original.toml"
     pyproject = path / "pyproject.toml"
     shutil.copy2(original, pyproject)
@@ -395,6 +402,7 @@ def summarize_bumps(session: nox.Session) -> None:
     session.log(f"Wrote {summary_file}")
 
 
+_BUMP_SUFFIXES = (".log", ".diff", ".status")
 _LOG_RECORD = re.compile(r"^(DEBUG|INFO|WARNING|ERROR|CRITICAL) +(.*)$")
 _MESSAGE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"^\[[^\]]+\]"), "[PKG]"),
@@ -413,19 +421,33 @@ class _BumpResult:
     status: int | None
     log: list[str] = field(default_factory=list)
     diff: list[str] = field(default_factory=list)
+    time: datetime | None = None
 
     @classmethod
-    def read(cls, path: Path) -> "_BumpResult":
-        """Read the files that `_bump_project` wrote in ``path``."""
-        status_file = path / "bump.status"
-        log_file = path / "bump.log"
-        diff_file = path / "bump.diff"
+    def read(cls, path: Path, stem: str = "bump") -> "_BumpResult":
+        """Read the files that `_bump_project` wrote in ``path``.
+
+        Use ``stem="bump.previous"`` for the previous run's files.
+        """
+        status_file = path / f"{stem}.status"
+        log_file = path / f"{stem}.log"
+        diff_file = path / f"{stem}.diff"
         return cls(
             name=path.name,
             status=int(status_file.read_text()) if status_file.exists() else None,
             log=log_file.read_text().splitlines() if log_file.exists() else [],
             diff=diff_file.read_text().splitlines() if diff_file.exists() else [],
+            time=(
+                datetime.fromtimestamp(log_file.stat().st_mtime, tz=UTC)
+                if log_file.exists()
+                else None
+            ),
         )
+
+    @property
+    def warning_patterns(self) -> set[str]:
+        """Return the patterns of the warning messages."""
+        return {_message_pattern(message) for message in self.records("WARNING")}
 
     def records(self, level: str) -> list[str]:
         """Return the first line of each log record at ``level``."""
@@ -482,6 +504,49 @@ def _message_pattern(message: str) -> str:
     for pattern, replacement in _MESSAGE_PATTERNS:
         message = pattern.sub(replacement, message)
     return message
+
+
+def _changes(previous: _BumpResult, current: _BumpResult) -> list[str]:
+    """Describe how a project's results changed since the previous run.
+
+    Parameters
+    ----------
+    previous, current : _BumpResult
+        The results of the previous run and of the latest run.
+
+    Returns
+    -------
+    list of str
+        Markdown list items, or an empty list when the results are the
+        same or either run is missing.
+    """
+    if previous.status is None or current.status is None:
+        return []
+    details = []
+    if previous.outcome != current.outcome or previous.status != current.status:
+        details.append(
+            f"outcome {previous.outcome} (exit status {previous.status}) → "
+            f"{current.outcome} (exit status {current.status})"
+        )
+    if previous.diff != current.diff:
+        details.append(
+            f"changes differ ({previous.changed_lines} → {current.changed_lines} "
+            "lines; compare `bump.previous.diff` with `bump.diff`)"
+        )
+    details += [
+        f"new warning: {pattern}"
+        for pattern in sorted(current.warning_patterns - previous.warning_patterns)
+    ]
+    details += [
+        f"warning gone: {pattern}"
+        for pattern in sorted(previous.warning_patterns - current.warning_patterns)
+    ]
+    if not details:
+        return []
+    times = " → ".join(
+        f"{r.time:%Y-%m-%d %H:%M}" for r in (previous, current) if r.time
+    )
+    return [f"- {current.name} ({times} UTC):"] + [f"  - {d}" for d in details]
 
 
 def _summarize_bumps(root: Path, max_projects: int = 8) -> str:
@@ -556,6 +621,14 @@ def _summarize_bumps(root: Path, max_projects: int = 8) -> str:
             shown += f", and {len(projects) - max_projects} more"
         warning_lines.append(f"- **{len(names)}**: {pattern}\n  ({shown})")
     section("Warnings, by message", warning_lines)
+
+    previous_results = {
+        r.name: _BumpResult.read(root / r.name, stem="bump.previous") for r in results
+    }
+    section(
+        "Changed since the previous run",
+        [line for r in results for line in _changes(previous_results[r.name], r)],
+    )
 
     return "\n".join(lines) + "\n"
 

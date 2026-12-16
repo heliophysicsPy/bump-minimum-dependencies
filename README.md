@@ -54,17 +54,17 @@ Options:
                                   --only-extra.
   --only-extra TEXT               An extra to update. Can be used multiple
                                   times. Implies --no-extras, --no-groups, and
-                                  --skip-core.
+                                  --no-core.
   --skip-extra TEXT               An extra to not be updated. Can use multiple
                                   times.
   --only-group TEXT               A dependency group to update. Can use
                                   multiple times. Implies --no-groups, --no-
-                                  extras, and --skip-core.
+                                  extras, and --no-core.
   --no-groups                     Do not update dependency groups, except if
                                   specified by --only-group.
   --skip-group TEXT               A dependency group to skip. Can use multiple
                                   times.
-  --skip-core                     Do not update core project dependencies.
+  --no-core                       Do not update core project dependencies.
   --dry-run                       Instead of performing updates, print the uv
                                   commands that would be run.
   --bump-markers                  Also update requirements with environment
@@ -144,7 +144,7 @@ bump-minimum-dependencies --skip-group doc
 To bump only dependency groups, run:
 
 ```shell
-bump-minimum-dependencies --skip-core --no-extras
+bump-minimum-dependencies --no-core --no-extras
 ```
 
 To bump only the `test` dependency group and skip updates to core project dependencies, optional dependencies, and other dependency groups, run:

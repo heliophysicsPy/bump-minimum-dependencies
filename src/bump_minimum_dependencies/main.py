@@ -76,7 +76,7 @@ from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
     type=click.STRING,
     help=(
         "An extra to update. Can be used multiple times. "
-        "Implies --no-extras, --no-groups, and --skip-core."
+        "Implies --no-extras, --no-groups, and --no-core."
     ),
     multiple=True,
 )
@@ -93,7 +93,7 @@ from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
     type=click.STRING,
     help=(
         "A dependency group to update. Can use multiple times. "
-        "Implies --no-groups, --no-extras, and --skip-core."
+        "Implies --no-groups, --no-extras, and --no-core."
     ),
     multiple=True,
 )
@@ -111,7 +111,7 @@ from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
     multiple=True,
 )
 @click.option(
-    "--skip-core",
+    "--no-core",
     default=False,
     is_flag=True,
     help="Do not update core project dependencies.",
@@ -187,7 +187,7 @@ def main(  # ruff:ignore[PLR0913]
     cooldown_months: float,
     no_extras: bool,
     no_groups: bool,
-    skip_core: bool,
+    no_core: bool,
     only_extra: tuple[str, ...] | list[str],
     only_group: tuple[str, ...] | list[str],
     skip_package: tuple[str, ...] | list[str],
@@ -251,7 +251,7 @@ def main(  # ruff:ignore[PLR0913]
         only_group=only_group,
         only_package=only_package,
         pyproject_file=pyproject_file,
-        skip_core=skip_core,
+        no_core=no_core,
         skip_extra=skip_extra,
         skip_group=skip_group,
         skip_package=skip_package,

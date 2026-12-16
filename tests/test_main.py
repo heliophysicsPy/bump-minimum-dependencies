@@ -202,6 +202,23 @@ def test_cli_wheel_platform_without_require_wheels(  # ruff:ignore[D103]
     assert result.stdout == "uv add --frozen 'numpy>=2'\n"
 
 
+def test_cli_no_core(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+) -> None:
+    """Test that --no-core leaves project.dependencies alone but updates extras."""
+    freezer.move_to("2026-06-15")
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "a"\ndependencies = ["numpy"]\n\n'
+        '[project.optional-dependencies]\ntest = ["numpy"]\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(main, ["--dry-run", "--no-core"])
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "uv add --frozen --optional=test 'numpy>=2'\n"
+
+
 def test_cli_rejects_verbosity_notset() -> None:
     """Test that NOTSET, which would defer to the parent logger's level, is rejected."""
     result = CliRunner().invoke(main, ["--verbosity=NOTSET"])

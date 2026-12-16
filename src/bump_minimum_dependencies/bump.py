@@ -1682,18 +1682,24 @@ class BumpMinimumDependencies:
             for requirement in dependencies_to_update
             if requirement.marker
         }
+        counts = Counter(canonicalize_name(r.name) for r in dependencies_to_update)
         if inputs.bump_markers:
             # Only skip packages with more than one requirement, since it is
             # unclear which of them uv add would replace.
-            counts = Counter(canonicalize_name(r.name) for r in dependencies_to_update)
             packages_with_markers = {
                 name for name in packages_with_markers if counts[name] > 1
             }
+        self._log_marker_skips(
+            packages_with_markers,
+            dependencies_to_update,
+            inputs=inputs,
+            category=category,
+            entry_counts=counts,
+        )
 
         planned: list[PlannedBump] = []
         for requirement in dependencies_to_update:
             if canonicalize_name(requirement.name) in packages_with_markers:
-                logger.debug(str(requirement))
                 continue
 
             new_requirement = self._new_requirement_or_none(requirement, inputs)
@@ -1714,6 +1720,36 @@ class BumpMinimumDependencies:
             )
 
         return planned
+
+    @staticmethod
+    def _log_marker_skips(
+        packages: set[NormalizedName],
+        requirements: list[Requirement],
+        *,
+        inputs: Inputs,
+        category: Category,
+        entry_counts: Mapping[NormalizedName, int],
+    ) -> None:
+        """Log each package skipped because of environment markers, once."""
+        for name in sorted(packages):
+            skipped = sorted(
+                str(r) for r in requirements if canonicalize_name(r.name) == name
+            )
+            if inputs.bump_markers:
+                reason = (
+                    f"there are {entry_counts[name]} entries for this package in "
+                    f"the {category.description}, at least one with an "
+                    "environment marker, so it is unclear which one uv add "
+                    "would replace."
+                )
+            else:
+                reason = (
+                    "requirements with environment markers are updated only "
+                    "with --bump-markers."
+                )
+            logger.info(
+                f"{package_prefix(name)} Skipping {', '.join(skipped)}: {reason}"
+            )
 
     @functools.cached_property
     def _report_wheel_targets(self) -> list[WheelTarget] | None:

@@ -1846,3 +1846,59 @@ def test_plan_reports_why_wheels_are_missing(  # ruff:ignore[D103,PLR0913]
     assert planned.missing_wheels == ("linux-x86_64", "macos-arm64", "windows-amd64")
     assert planned.unavailable_wheels == unavailable
     assert planned.pure_python is pure
+
+
+def test_markers_skip_logged(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Test that a requirement skipped because of its marker is logged."""
+    freezer.move_to("2026-01-01")
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "example"\nversion = "0.1.0"\n'
+        "dependencies = [\"plasmapy>=0.3.1; python_version < '3.14'\"]\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    bumper = bump.BumpMinimumDependencies(Inputs(drop_months=24, cooldown_months=21))
+
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        assert bumper.plan() == []
+
+    assert (
+        '[plasmapy] Skipping plasmapy>=0.3.1; python_version < "3.14": '
+        "requirements with environment markers are updated only with "
+        "--bump-markers."
+    ) in caplog.messages
+
+
+def test_bump_markers_multiple_entries_logged(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    freezer,  # ruff:ignore[ANN001]
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """
+    Test that with --bump-markers, a package skipped because it has more
+    than one entry, one with a marker, is logged with the reason.
+    """
+    freezer.move_to("2026-01-01")
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "example"\nversion = "0.1.0"\n'
+        'dependencies = ["numpy>=1.22.4", "numpy>=1.22.4; python_version < \'3.14\'"]\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    bumper = bump.BumpMinimumDependencies(
+        Inputs(drop_months=24, cooldown_months=21, bump_markers=True)
+    )
+
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        assert bumper.plan() == []
+
+    assert (
+        '[numpy] Skipping numpy>=1.22.4, numpy>=1.22.4; python_version < "3.14": '
+        "there are 2 entries for this package in the project dependencies, at "
+        "least one with an environment marker, so it is unclear which one uv "
+        "add would replace."
+    ) in caplog.messages

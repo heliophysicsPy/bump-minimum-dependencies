@@ -570,12 +570,9 @@ class BumpSinglePackage:
         )
 
     @functools.cached_property
-    def _filenames(self) -> dict[Version, list[str]]:
-        """The names of the files of each release."""
-        return {
-            version: [file.filename for file in files]
-            for version, files in self.client.release_files(self.name).items()
-        }
+    def _files(self) -> dict[Version, list[utils.ReleaseFile]]:
+        """The files of each release."""
+        return self.client.release_files(self.name)
 
     def missing_wheel_targets(self, version: Version) -> list[WheelTarget]:
         """
@@ -589,9 +586,7 @@ class BumpSinglePackage:
         if self.wheel_targets is None:
             msg = "wheel_targets is required to check for wheels."
             raise ValueError(msg)
-        return missing_wheel_targets(
-            self._filenames.get(version, []), self.wheel_targets
-        )
+        return missing_wheel_targets(self._files.get(version, []), self.wheel_targets)
 
     def has_wheels(self, version: Version) -> bool:
         """

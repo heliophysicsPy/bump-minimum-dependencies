@@ -170,6 +170,17 @@ from bump_minimum_dependencies.wheels import DEFAULT_PLATFORMS, PLATFORMS
     ),
 )
 @click.option(
+    "--free-threaded",
+    default=False,
+    is_flag=True,
+    help=(
+        "With --require-wheels, also require wheels for the free-threaded build "
+        "of CPython, on each --wheel-platform, for the lowest Python version "
+        "allowed by project.requires-python that has one (3.13 or newer). The "
+        "summary table's Wheels column doesn't include them."
+    ),
+)
+@click.option(
     "--verbosity",
     default="WARNING",
     type=click.Choice(
@@ -199,6 +210,7 @@ def main(  # ruff:ignore[PLR0913]
     require_wheels: bool,
     wheel_platform: tuple[str, ...] | list[str],
     ignore_requires_python: bool,
+    free_threaded: bool,
     verbosity: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL", "NOTSET"],
 ) -> None:
     """
@@ -225,6 +237,10 @@ def main(  # ruff:ignore[PLR0913]
     categories of optional dependencies.
     """
     configure_logging(verbosity)
+
+    if free_threaded and not require_wheels:
+        msg = "--free-threaded needs --require-wheels."
+        raise click.ClickException(msg)
 
     if cooldown_months > drop_months:
         cooldown_months_was_provided: bool = (
@@ -257,6 +273,7 @@ def main(  # ruff:ignore[PLR0913]
         require_wheels=require_wheels,
         wheel_platform=wheel_platform,
         ignore_requires_python=ignore_requires_python,
+        free_threaded=free_threaded,
     )
 
     try:

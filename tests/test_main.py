@@ -201,6 +201,14 @@ def test_cli_wheel_platform_without_require_wheels(  # ruff:ignore[D103]
     assert result.stdout == "uv add --frozen 'numpy>=2'\n"
 
 
+def test_cli_free_threaded_needs_require_wheels() -> None:  # ruff:ignore[D103]
+    result = CliRunner().invoke(
+        main, [f"--pyproject-file={BASIC_DATA / 'pyproject.toml'}", "--free-threaded"]
+    )
+    assert result.exit_code == 1
+    assert "--free-threaded needs --require-wheels" in result.output
+
+
 def test_cli_wheels_need_requires_python(  # ruff:ignore[D103]
     tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:

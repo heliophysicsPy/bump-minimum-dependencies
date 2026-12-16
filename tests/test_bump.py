@@ -472,6 +472,37 @@ def test_combine_requirements_multiple_exclusions() -> None:
         bump.combine_requirements(SpecifierSet(">=0.4.2,!=0.4.3,!=0.4.4"), ">=0.4")
 
 
+@pytest.mark.parametrize(
+    ("new_requirement", "old_requirements", "expected"),
+    [
+        pytest.param("numpy>=1.26.0", ["NumPy>=1.26"], True, id="case and .0"),
+        pytest.param("numpy<2,>=1", ["numpy>=1,<2"], True, id="specifier order"),
+        pytest.param(
+            "dask[dataframe]>=2025.9",
+            ["dask[dataframe]>=2025.9.0"],
+            True,
+            id="extras",
+        ),
+        pytest.param("numpy>=1.27", ["numpy>=1.26"], False, id="new lower bound"),
+        pytest.param(
+            "dask>=2025.9", ["dask[dataframe]>=2025.9"], False, id="different extras"
+        ),
+        pytest.param("numpy>=1.26", ["scipy>=1.26"], False, id="different package"),
+    ],
+)
+def test_requirement_already_included(  # ruff:ignore[D103]
+    new_requirement: str,
+    old_requirements: list[str],
+    *,
+    expected: bool,
+) -> None:
+    result = bump.requirement_already_included(
+        new_requirement=new_requirement,
+        old_requirements=[Requirement(r) for r in old_requirements],
+    )
+    assert result is expected
+
+
 SIMPLE_PYPROJECT = (
     Path(__file__).parent / "data" / "simple_pyproject" / "pyproject.toml"
 )

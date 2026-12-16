@@ -11,7 +11,10 @@
 
 """Test runner for bump-minimum-dependencies."""
 
+import difflib
+import os
 import shutil
+import subprocess
 import warnings
 from pathlib import Path
 
@@ -302,30 +305,76 @@ def bump_pyproject(session: nox.Session, package: str) -> None:
     Before running this session, run the `download_pyprojects` session.
     """
     session.install(".")
+    _bump_project(session, pyprojects_dir / package)
 
-    path = pyprojects_dir / package
-    session.chdir(path)
+
+def _bump_project(session: nox.Session, path: Path) -> None:
+    """Run bump-minimum-dependencies on one downloaded project.
+
+    The tool's output is written to ``bump.log``, the changes to
+    ``pyproject.toml`` to ``bump.diff``, and the tool's exit status to
+    ``bump.status``, all in ``path``.
+
+    Parameters
+    ----------
+    session : nox.Session
+        The session with bump-minimum-dependencies installed.
+    path : Path
+        The directory with ``pyproject.original.toml``.
+    """
     session.log(f"Project: {path.name}")
-    shutil.copy2("pyproject.original.toml", "pyproject.toml")
+    original = path / "pyproject.original.toml"
+    pyproject = path / "pyproject.toml"
+    shutil.copy2(original, pyproject)
+
+    args = list(session.posargs)
+    if not any(arg.startswith("--verbosity") for arg in args):
+        args.append("--verbosity=INFO")
 
     # nox points UV_PYTHON and UV_PROJECT_ENVIRONMENT at this session's
     # virtual environment, which would make `uv add` use its Python even
     # when the project's requires-python excludes it, so unset them.
-    session.run(
-        "bump-minimum-dependencies",
-        *session.posargs,
-        env={"UV_PYTHON": None, "UV_PROJECT_ENVIRONMENT": None},
+    # NO_COLOR and a large COLUMNS give plain text that rich doesn't wrap.
+    # subprocess is used instead of session.run, which doesn't return the
+    # exit status of a command that succeeds.
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"UV_PYTHON", "UV_PROJECT_ENVIRONMENT", "VIRTUAL_ENV"}
+    }
+    env |= {"NO_COLOR": "1", "COLUMNS": "1000"}
+    session.log(f"bump-minimum-dependencies {' '.join(args)}")
+    result = subprocess.run(  # ruff:ignore[S603]
+        [Path(session.bin) / "bump-minimum-dependencies", *args],
+        cwd=path,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        check=False,
+    )
+    # rich pads each line to the full width.
+    output = "\n".join(line.rstrip() for line in result.stdout.splitlines())
+
+    diff = "".join(
+        difflib.unified_diff(
+            original.read_text().splitlines(keepends=True),
+            pyproject.read_text().splitlines(keepends=True),
+            fromfile=original.name,
+            tofile=pyproject.name,
+            n=0,
+        )
     )
 
-    # diff exits with 1 when the files differ and 0 when nothing was
-    # updated, which is not a failure.
-    session.run(
-        "diff",
-        "--context=0",
-        "pyproject.original.toml",
-        "pyproject.toml",
-        external=True,
-        success_codes=[0, 1],
+    (path / "bump.log").write_text(output + "\n")
+    (path / "bump.diff").write_text(diff)
+    (path / "bump.status").write_text(f"{result.returncode}\n")
+
+    print(output)  # ruff:ignore[T201]
+    print(diff)  # ruff:ignore[T201]
+    session.log(
+        f"Exit status {result.returncode}; output in {path / 'bump.log'}, "
+        f"changes in {path / 'bump.diff'}"
     )
 
 

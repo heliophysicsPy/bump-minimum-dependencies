@@ -1089,8 +1089,9 @@ COMPILED_WHEELS = [
         pytest.param(COMPILED_WHEELS, False, False, "1.1", id="not required"),
     ],
 )
-def test_require_wheels_skips_pure_python(  # ruff:ignore[D103]
+def test_require_wheels_skips_pure_python(  # ruff:ignore[D103,PLR0913]
     freezer,  # ruff:ignore[ANN001]
+    caplog: pytest.LogCaptureFixture,
     newest_wheels: list[tuple[str, str | None]],
     require_wheels: bool,  # ruff:ignore[FBT001]
     pure: bool,  # ruff:ignore[FBT001]
@@ -1112,7 +1113,14 @@ def test_require_wheels_skips_pure_python(  # ruff:ignore[D103]
         wheel_targets=wheel_targets(">=3.13"),
     )
     assert package.is_pure_python is pure
-    assert package.oldest_supported_release() == expected
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        assert package.oldest_supported_release() == expected
+    exempt = [
+        r.levelno
+        for r in caplog.records
+        if r.message.startswith("[a] Not checking for wheels")
+    ]
+    assert exempt == ([logging.INFO] if pure and require_wheels else [])
 
 
 @pytest.mark.parametrize("require_wheels", [True, False])
@@ -1142,11 +1150,18 @@ def test_require_wheels_sdist_only(  # ruff:ignore[D103]
     assert package.is_pure_python is False
     with caplog.at_level(logging.INFO, logger=logger.name):
         assert package.oldest_supported_release() == "1.1"
-    assert (
-        "No release has wheels for CPython 3.13 on linux-x86_64, CPython 3.13 on "
-        "macos-arm64, CPython 3.13 on windows-amd64. Selecting the minimum "
-        "version without checking for wheels." in caplog.text
-    ) is require_wheels
+    warnings = [r.message for r in caplog.records if r.levelno == logging.WARNING]
+    assert warnings == (
+        [
+            (
+                "[a] No release has wheels for CPython 3.13 on linux-x86_64, "
+                "CPython 3.13 on macos-arm64, CPython 3.13 on windows-amd64. "
+                "Selecting the minimum version without checking for wheels."
+            )
+        ]
+        if require_wheels
+        else []
+    )
 
 
 def test_require_wheels_ignores_platform_without_wheels(  # ruff:ignore[D103]
@@ -1172,7 +1187,10 @@ def test_require_wheels_ignores_platform_without_wheels(  # ruff:ignore[D103]
     )
     with caplog.at_level(logging.INFO, logger=logger.name):
         assert package.oldest_supported_release() == "1.2"
-    assert (
-        "No release has wheels for CPython 3.13 on windows-amd64, so wheels are "
-        "checked only for the other targets." in caplog.text
-    )
+    warnings = [r.message for r in caplog.records if r.levelno == logging.WARNING]
+    assert warnings == [
+        (
+            "[a] No release has wheels for CPython 3.13 on windows-amd64, so "
+            "wheels are checked only for the other targets."
+        )
+    ]

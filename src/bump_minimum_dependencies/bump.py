@@ -481,15 +481,17 @@ def _ignoring_uncovered_targets(
     without_check = "Selecting the minimum version without checking for wheels."
     if not any(remaining.values()):
         if uncovered:
-            logger.info(f"{prefix} No release has wheels for {names}. {without_check}")
+            logger.warning(
+                f"{prefix} No release has wheels for {names}. {without_check}"
+            )
         return None
     if all(remaining.values()):
-        logger.info(
+        logger.warning(
             f"{prefix} No release has wheels for all wheel targets. {without_check}"
         )
         return None
     if uncovered:
-        logger.info(
+        logger.warning(
             f"{prefix} No release has wheels for {names}, so wheels are checked "
             f"only for the other targets."
         )
@@ -696,7 +698,7 @@ class BumpSinglePackage:
         """
         require_wheels = self.inputs.require_wheels
         if require_wheels and self.is_pure_python:
-            logger.debug(
+            logger.info(
                 f"{self.prefix} Not checking for wheels, since the newest "
                 f"release has only pure-Python wheels."
             )

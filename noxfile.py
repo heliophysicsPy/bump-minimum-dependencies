@@ -171,7 +171,7 @@ def _copy_pyproject_files(
     target_name : str
         The destination filename (e.g., "pyproject.original.toml" or
         "pyproject.result.toml").
-    root_dir : str or Path, default="."
+    root_dir : str or Path, default="example_pyprojects"
         The root directory to search from.
 
     Returns

@@ -24,7 +24,7 @@ import shlex
 import shutil
 import subprocess
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Literal, Self, TypedDict
 
@@ -325,7 +325,7 @@ def _select_by_date(
 
 
 @contextlib.contextmanager
-def _logging_disabled() -> Iterator[None]:
+def _logging_disabled() -> Generator[None]:
     """Disable the logger temporarily."""
     disabled = logger.disabled
     logger.disabled = True

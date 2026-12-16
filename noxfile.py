@@ -291,25 +291,30 @@ def download_pyprojects(session: nox.Session) -> None:
 
 pyprojects_dir = Path.cwd() / "example_pyprojects"
 
-if pyprojects_dir.is_dir():
-    projects = [
-        nox.param(path, id=path.name)
-        for path in pyprojects_dir.iterdir()
-        if path.is_dir()
-    ]
-else:
-    projects = []
-
 
 @nox.session(python=maxpython)
-@nox.parametrize("package", projects)
-def bump_pyproject(session: nox.Session, package: str) -> None:
+def bump_pyproject(session: nox.Session) -> None:
     """Bump pyproject.toml on downloaded public repositories.
 
     Before running this session, run the `download_pyprojects` session.
+    To run on only some of the projects, set the BUMP_PROJECTS environment
+    variable to their comma-separated directory names, such as
+    ``BUMP_PROJECTS=pallets__flask,numpy__numpy``. Arguments after ``--``
+    are passed to bump-minimum-dependencies.
     """
+    if not pyprojects_dir.is_dir():
+        session.error("Run the download_pyprojects session first.")
+    available = {path.name: path for path in pyprojects_dir.iterdir() if path.is_dir()}
+    if selected := os.environ.get("BUMP_PROJECTS"):
+        names = [name.strip() for name in selected.split(",") if name.strip()]
+        if unknown := [name for name in names if name not in available]:
+            session.error(f"Not in {pyprojects_dir}: {', '.join(unknown)}")
+    else:
+        names = sorted(available, key=str.lower)
+
     session.install(".")
-    _bump_project(session, pyprojects_dir / package)
+    for name in names:
+        _bump_project(session, available[name])
 
 
 def _bump_project(session: nox.Session, path: Path) -> None:

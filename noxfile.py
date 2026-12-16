@@ -98,6 +98,8 @@ def _download_pyproject(
 ) -> list[Path]:
     """Download the `pyproject.toml` file from a GitHub repository.
 
+    The file is saved in `example_pyprojects/OWNER__REPO`.
+
     Parameters
     ----------
     repo_slug : str
@@ -144,8 +146,9 @@ def _download_pyproject(
         )
         return []
 
-    repo_name = repo_slug.split("/")[1]
-    output_path = Path("example_pyprojects") / repo_name
+    # Include the owner so that repositories with the same name don't
+    # overwrite each other.
+    output_path = Path("example_pyprojects") / repo_slug.replace("/", "__")
     output_path.mkdir(parents=True, exist_ok=True)
 
     dest_file = output_path / file_name

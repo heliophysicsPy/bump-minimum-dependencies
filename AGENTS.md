@@ -38,6 +38,8 @@ To compare runs before and after a change to the code without the date also chan
 
 - `main.py` defines the click command.
   It turns CLI options into an `Inputs` object and calls `BumpMinimumDependencies(inputs).run()`.
+  The eager `--no-config` and `--pyproject-file` options share the callback `_read_tool_table()`, which reads the `[tool.bump-minimum-dependencies]` table (`PyProject.tool_settings`) into `ctx.default_map`, so the command line takes precedence over the table, and the table over the built-in defaults.
+  The table is read by whichever of the two options is processed last, since click processes eager options given on the command line first.
   The README's Usage section, between `<!-- usage-start -->` and `<!-- usage-end -->`, is a copy of `--help` output (wrapped at `HELP_WIDTH`), so update it when options change; `test_readme_usage_matches_help` in `tests/test_main.py` checks it.
   The summary table that `main()` prints has a "Wheels" column when `project.requires-python` is set: `BumpMinimumDependencies._missing_wheels()` records in `PlannedBump.missing_wheels` which wheel platforms the lowest release allowed by each new requirement has no wheels for, whether or not wheels are required; `PlannedBump.unavailable_wheels` and `PlannedBump.pure_python` say which of them no release has wheels for and whether the package is pure Python, and `PlannedBump.wheel_platforms` which platforms were checked (`BumpMinimumDependencies._wheel_status()`); when no release has wheels for any of them, the cell says "no release has any" without listing them (`_wheels_cell()`).
   For a requirement with a marker (with `--bump-markers`), both the report and `--require-wheels` use only the targets the marker allows, each with the lowest Python version it allows there (`BumpMinimumDependencies._targets_for()`, `wheels.targets_for_marker()`).
@@ -46,6 +48,9 @@ To compare runs before and after a change to the code without the date also chan
   The `--only-*` options imply skipping the other categories, and that logic lives here.
 - `pypi.py` (`PyPIClient`) fetches release metadata from the PyPI Simple JSON API (`https://pypi.org/simple/<normalized-name>/`, with yanked releases and prereleases excluded) through one `requests.Session`, and caches the files of each release (`utils.ReleaseFile`: filename, upload date, Requires-Python) by normalized name; `release_dates()` is derived from them, and `excluded_versions()` lists the prereleases and yanked versions left out, which `BumpSinglePackage` uses to say why a package has no releases (`NoReleasesError`).
   `BumpMinimumDependencies` shares one client, so each package is fetched once per run.
+- `config.py` checks the table and turns it into the `default_map` (`settings_from_table()`).
+  Its keys are the long names of the options without dashes; the options it can set (`settable_options()`) are read from the click command itself, leaving out hidden options, options with `expose_value=False` (such as `--no-config`), and those in `NOT_SETTABLE` (`--pyproject-file`, `--dry-run`).
+  It raises `ConfigError` for an unknown key (suggesting the closest one) or a value of the wrong TOML type, and checks the value with the option's click type.
 - `pyproject.py` (`PyProject`) is a read-only view of the TOML file that parses `project.dependencies`, `optional-dependencies`, and `dependency-groups` into `packaging` `Requirement` sets.
 - `bump.py` has the core logic, in two layers:
   - `select_minimum_version()` is a pure function of a package's release dates and the drop and cooldown dates.

@@ -93,7 +93,7 @@ To compare runs before and after a change to the code without the date also chan
   The Wheels column of the summary table doesn't include them.
   `BumpMinimumDependencies` builds the targets from `--require-wheels` and `--wheel-platform` (`Inputs.require_wheels`, `Inputs.wheel_platforms`), raising `ValueError` when `requires-python` is missing, and `BumpSinglePackage.missing_wheel_targets()` and `has_wheels()` check a version against them.
   `BumpSinglePackage.oldest_supported_release()` skips the check for pure-Python packages, whose newest release has only `none-any` wheels (`is_pure_python`, `wheels.has_only_pure_wheels()`).
-- `logging.py` provides a shared rich-based `logger` and the `package_prefix()` helper used in messages.
+- `logging.py` provides a shared rich-based `logger`, which `configure_logging()` sends to stderr so that stdout has only the uv commands printed by `--dry-run`, and the `package_prefix()` helper used in messages.
   `utils.py` handles version and requirement normalization and parses PyPI filenames into versions.
 
 ## Testing notes

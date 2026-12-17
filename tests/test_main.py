@@ -619,9 +619,7 @@ def test_cli_category_windows(
     monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(main, ["--dry-run", *args])
     assert result.exit_code == 0, result.output
-    # Log messages, such as the warning about --drop-months, go to stdout.
-    commands = [line for line in result.stdout.splitlines() if line.startswith("uv ")]
-    assert "\n".join(commands) + "\n" == expected
+    assert result.stdout == expected
     if "--no-config" in args:
         assert "drop date" not in result.stderr
     else:

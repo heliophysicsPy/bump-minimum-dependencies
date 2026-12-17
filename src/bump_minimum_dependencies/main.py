@@ -15,6 +15,7 @@ from bump_minimum_dependencies import bump
 from bump_minimum_dependencies.config import (
     TOOL_TABLE,
     ConfigError,
+    category_windows_from_table,
     settings_from_table,
 )
 from bump_minimum_dependencies.inputs import (
@@ -49,12 +50,11 @@ def _read_tool_table(
     if no_config is None or pyproject_file is None or no_config:
         return value
     try:
+        table = PyProject(pyproject_file).tool_settings
         settings = settings_from_table(
-            PyProject(pyproject_file).tool_settings,
-            command=ctx.command,
-            ctx=ctx,
-            pyproject_file=pyproject_file,
+            table, command=ctx.command, ctx=ctx, pyproject_file=pyproject_file
         )
+        windows = category_windows_from_table(table, pyproject_file=pyproject_file)
     except ConfigError as exc:
         raise click.ClickException(str(exc)) from exc
     except (TypeError, tomllib.TOMLDecodeError) as exc:
@@ -62,7 +62,27 @@ def _read_tool_table(
         raise click.ClickException(msg) from exc
     ctx.default_map = {**(ctx.default_map or {}), **settings}
     ctx.meta[f"{_META_PREFIX}settings"] = settings
+    ctx.meta[f"{_META_PREFIX}category_windows"] = windows
     return value
+
+
+def _warn_overridden_months(
+    ctx: click.Context, bumper: bump.BumpMinimumDependencies
+) -> None:
+    """
+    Warn when --drop-months or --cooldown-months is given on the command
+    line for a category whose period is set in the table, which wins.
+    """
+    for name in ("drop_months", "cooldown_months"):
+        if ctx.get_parameter_source(name) != ParameterSource.COMMANDLINE:
+            continue
+        option = name.replace("_", "-")
+        for category, value in bumper.categories_with_own_window(name):
+            logger.warning(
+                f"--{option}={ctx.params[name]} does not apply to "
+                f"{category.description}, which uses {option}={value} from "
+                f"[tool.{TOOL_TABLE}]."
+            )
 
 
 def _source_description(ctx: click.Context, name: str) -> str:
@@ -333,7 +353,9 @@ def main(  # ruff:ignore[PLR0913]
     leading dashes (such as `drop-months = 36` or `skip-package =
     ["numpy"]`), except --pyproject-file and --dry-run. Options given on
     the command line take precedence over the table, and a list given on
-    the command line replaces the table's list.
+    the command line replaces the table's list. The table can also set
+    drop-months and cooldown-months for all dependency groups or extras,
+    or for one of them, which then take precedence over the command line.
     """
     configure_logging(verbosity)
     if settings := ctx.meta.get(f"{_META_PREFIX}settings"):
@@ -380,6 +402,7 @@ def main(  # ruff:ignore[PLR0913]
         require_wheels=require_wheels,
         wheel_platform=wheel_platform,
         free_threaded=free_threaded,
+        category_windows=ctx.meta.get(f"{_META_PREFIX}category_windows"),
         today=None if today is None else today.date(),
     )
 
@@ -387,6 +410,8 @@ def main(  # ruff:ignore[PLR0913]
         bump_minimum_dependencies = bump.BumpMinimumDependencies(inputs=inputs)
     except (FileNotFoundError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
+
+    _warn_overridden_months(ctx, bump_minimum_dependencies)
 
     report = bump_minimum_dependencies.run()
 

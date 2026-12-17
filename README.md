@@ -56,7 +56,9 @@ Usage: bump-minimum-dependencies [OPTIONS]
   dashes (such as `drop-months = 36` or `skip-package = ["numpy"]`), except
   --pyproject-file and --dry-run. Options given on the command line take
   precedence over the table, and a list given on the command line replaces the
-  table's list.
+  table's list. The table can also set drop-months and cooldown-months for all
+  dependency groups or extras, or for one of them, which then take precedence
+  over the command line.
 
 Options:
   --no-config                     Ignore the [tool.bump-minimum-dependencies]
@@ -151,6 +153,34 @@ skip-group = ["docs"]
 - An unknown key, or a value of the wrong type, is an error.
 - The table is read only from the file given by `--pyproject-file`. For a member of a uv workspace, the table in the workspace root's `pyproject.toml` is not read.
 - `--no-config` ignores the table, for example to turn off a flag that the table sets to `true`.
+
+### Drop and cooldown periods for dependency groups and extras
+
+The `groups` and `extras` subtables set `drop-months` and `cooldown-months` for dependency groups and extras, which otherwise use the same periods as project dependencies. Their values apply to every dependency group (or extra), and a table named after one of them applies to that one only:
+
+```toml
+[tool.bump-minimum-dependencies]
+drop-months = 24
+cooldown-months = 21
+
+# Every dependency group
+[tool.bump-minimum-dependencies.groups]
+drop-months = 12
+cooldown-months = 9
+
+# Only the docs dependency group
+[tool.bump-minimum-dependencies.groups.docs]
+drop-months = 6
+
+# Only the test extra
+[tool.bump-minimum-dependencies.extras.test]
+cooldown-months = 12
+```
+
+- Each category uses the most specific value set for it: the one for that dependency group or extra, then the one for every dependency group (or extra), then the top-level value or command line option. In the example, the `docs` group uses a drop period of 6 months, and a cooldown period of 6 months, since the 9 months set for every group is longer than its drop period and is shortened to it.
+- These values take precedence over `--drop-months` and `--cooldown-months`, which then apply only to the other categories. A warning names each category that they don't apply to. Use `--no-config` to apply them to every category.
+- A cooldown period longer than the drop period in the same table is an error. An entry for a dependency group or extra that is not defined is ignored with a warning.
+- The summary table gives the drop and cooldown dates of each category whose periods differ from those of project dependencies.
 
 ## Examples
 

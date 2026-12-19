@@ -7,7 +7,8 @@ name = "bump-minimum-dependencies"
 version = "0.6.0"
 description = "Command line tool to bump minimum dependencies in pyproject.toml"
 readme = "README.md"
-license-files = [ "LICENSE" ]
+license = "BSD-2-Clause AND BSD-3-Clause"
+license-files = [ "LICENSE", "licenses/ScientificPythonSPECS_LICENSE" ]
 authors = [
   { name = "Nick Murphy", email = "namurphy@cfa.harvard.edu" },
 ]
@@ -45,6 +46,10 @@ dev = [
   "tomli-w>=1.2",
   "ty>=0.0.69",
 ]
+
+[tool.uv]
+build-backend.source-exclude = [ ".ruff_cache" ]  # uv_build does not read .gitignore
+build-backend.source-include = [ "CHANGELOG.md", "tests/**" ]
 
 [tool.ruff]
 target-version = "py313"
